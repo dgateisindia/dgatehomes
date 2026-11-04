@@ -7,3 +7,4 @@ export { default as PrimaryButton } from './common/PrimaryButton';
 export { default as PropertyCard } from './property/PropertyCard';
 export { default as EnquiryModal } from './common/EnquiryModal';
 export { default as DgateLogo } from './common/DgateLogo';
+export { default as FloatingWhatsAppButton } from './common/FloatingWhatsAppButton';
