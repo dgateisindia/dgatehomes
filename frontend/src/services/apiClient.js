@@ -1,4 +1,8 @@
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+const BASE_URL = import.meta.env.VITE_API_BASE_URL || (
+  typeof window !== 'undefined' && window.location.hostname.includes('dgatehomes.com')
+    ? 'https://api.dgatehomes.com/api'
+    : 'http://localhost:5000/api'
+);
 
 /**
  * Custom API client handling requests, query serialization, and standardized errors.
@@ -47,8 +51,12 @@ export async function apiClient(endpoint, { method = 'GET', data, params, header
     return result;
   } catch (error) {
     if (!error.status) {
-      // Network or CORS error
-      error.message = error.message || 'Unable to connect to Dgate Homes server. Please check your connection.';
+      // Network, CORS, or SSL connection failure
+      if (error.name === 'TypeError' && (error.message === 'Failed to fetch' || error.message === 'Load failed' || !error.message)) {
+        error.message = 'Unable to connect to Dgate Homes server. Please check your connection or try again.';
+      } else {
+        error.message = error.message || 'Unable to connect to Dgate Homes server. Please check your connection.';
+      }
     }
     throw error;
   }

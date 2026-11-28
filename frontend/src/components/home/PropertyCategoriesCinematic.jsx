@@ -91,7 +91,8 @@ export default function PropertyCategoriesCinematic({ onSelectCategory }) {
     return () => ctx.revert();
   }, [loading, propertyTypes]);
 
-  const handleCardClick = (pt) => {
+  const handleCardClick = (e, pt) => {
+    if (e && e.preventDefault) e.preventDefault();
     if (onSelectCategory) {
       onSelectCategory(pt.name, pt.id);
     } else {
@@ -197,7 +198,7 @@ export default function PropertyCategoriesCinematic({ onSelectCategory }) {
               return (
                 <div
                   key={pt.id}
-                  onClick={() => handleCardClick(pt)}
+                  onClick={(e) => handleCardClick(e, pt)}
                   className="category-reveal-card"
                   style={{
                     backgroundColor: 'var(--color-surface)',

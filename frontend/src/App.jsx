@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ClerkProvider } from '@clerk/clerk-react';
 import { CLERK_PUBLISHABLE_KEY, isClerkConfigured } from './config/clerk';
+import ScrollToTop from './components/common/ScrollToTop';
 import MainLayout from './layouts/MainLayout';
 import AdminLayout from './layouts/AdminLayout';
 import HomePage from './pages/HomePage';
@@ -240,6 +241,11 @@ function AppRoutes() {
 }
 
 export default function App() {
+  // Ensure www.dgatehomes.com canonicalizes to apex https://dgatehomes.com
+  if (typeof window !== 'undefined' && window.location.hostname === 'www.dgatehomes.com') {
+    window.location.replace(`https://dgatehomes.com${window.location.pathname}${window.location.search}${window.location.hash}`);
+  }
+
   if (isClerkConfigured) {
     return (
       <ClerkProvider
@@ -249,6 +255,7 @@ export default function App() {
         afterSignOutUrl="/admin/login"
       >
         <BrowserRouter>
+          <ScrollToTop />
           <AppRoutes />
         </BrowserRouter>
       </ClerkProvider>
@@ -257,6 +264,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <ScrollToTop />
       <AppRoutes />
     </BrowserRouter>
   );

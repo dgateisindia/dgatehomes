@@ -2,11 +2,41 @@ const dotenv = require('dotenv');
 
 dotenv.config();
 
+// Parse and normalize allowed CORS origins from environment
+const rawClientOrigins = process.env.CLIENT_ORIGIN || 'http://localhost:3000';
+const configuredOrigins = rawClientOrigins
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+
+// Default permitted origins for Dgate Homes across production & local development
+const defaultOrigins = [
+  'https://dgatehomes.com',
+  'https://www.dgatehomes.com',
+  'http://localhost:3000',
+  'http://localhost:5173',
+];
+
+const allowedOriginsSet = new Set([...defaultOrigins, ...configuredOrigins]);
+
 const config = {
   port: parseInt(process.env.PORT, 10) || 5000,
   nodeEnv: process.env.NODE_ENV || 'development',
   cors: {
-    origin: process.env.CLIENT_ORIGIN || 'http://localhost:3000',
+    origin: (origin, callback) => {
+      // Allow requests with no origin (such as mobile apps, curl, or server-to-server)
+      if (!origin) {
+        return callback(null, true);
+      }
+      const normalizedOrigin = origin.trim().replace(/\/$/, '');
+      if (
+        allowedOriginsSet.has(normalizedOrigin) ||
+        /^https:\/\/(www\.)?dgatehomes\.com$/.test(normalizedOrigin)
+      ) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
     credentials: true,
   },
   db: {

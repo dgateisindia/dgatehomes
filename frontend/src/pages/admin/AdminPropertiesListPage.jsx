@@ -661,8 +661,12 @@ export default function AdminPropertiesListPage() {
                       {/* Specs */}
                       <td style={{ padding: '0.95rem 1rem', color: '#475569', fontSize: '0.8rem' }}>
                         <div>
-                          {prop.bedrooms != null ? `${prop.bedrooms} BHK` : '—'} •{' '}
-                          {prop.bathrooms != null ? `${prop.bathrooms} Bath` : '—'}
+                          {Array.isArray(prop.bhk_configurations) && prop.bhk_configurations.length > 0
+                            ? prop.bhk_configurations.join(' + ')
+                            : prop.bedrooms != null
+                            ? `${prop.bedrooms} BHK`
+                            : '—'}{' '}
+                          • {prop.bathrooms != null ? `${prop.bathrooms} Bath` : '—'}
                         </div>
                         <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.15rem' }}>
                           {prop.area ? formatArea(prop.area, prop.area_unit) : 'Area N/A'}

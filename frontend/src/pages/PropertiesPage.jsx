@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useLayoutEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import {
   Filter,
@@ -28,11 +28,14 @@ import { ENABLE_RENT_LISTINGS } from '../config/listingModes';
 
 const BEDROOM_OPTIONS = [
   { label: 'Any', value: '' },
-  { label: '1 BHK', value: '1' },
-  { label: '2 BHK', value: '2' },
-  { label: '3 BHK', value: '3' },
-  { label: '4 BHK', value: '4' },
-  { label: '5+ BHK', value: '5' },
+  { label: '1 RK', value: '1 RK' },
+  { label: '1 BHK', value: '1 BHK' },
+  { label: '2 BHK', value: '2 BHK' },
+  { label: '2.5 BHK', value: '2.5 BHK' },
+  { label: '3 BHK', value: '3 BHK' },
+  { label: '3.5 BHK', value: '3.5 BHK' },
+  { label: '4 BHK', value: '4 BHK' },
+  { label: '5+ BHK', value: '5+ BHK' },
 ];
 
 const BATHROOM_OPTIONS = [
@@ -79,6 +82,25 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selectedPropertyForEnquiry, setSelectedPropertyForEnquiry] = useState(null);
+
+  // Ensure window scroll position resets immediately to the top whenever
+  // the page mounts or the property type / search params change
+  useLayoutEffect(() => {
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
+    }
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+
+    const rafId = requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    });
+
+    return () => cancelAnimationFrame(rafId);
+  }, [propertyTypeIdParam]);
 
   // Sync location input when searchParams change externally (e.g. back/forward button)
   useEffect(() => {
@@ -143,7 +165,7 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
       : 'sale';
     if (minPriceParam) apiParams.min_price = Number(minPriceParam);
     if (maxPriceParam) apiParams.max_price = Number(maxPriceParam);
-    if (bedroomsParam) apiParams.bedrooms = Number(bedroomsParam);
+    if (bedroomsParam) apiParams.bedrooms = bedroomsParam;
     if (bathroomsParam) apiParams.bathrooms = Number(bathroomsParam);
     if (featuredParam) apiParams.featured = true;
 
@@ -730,7 +752,11 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
 
                 {bedroomsParam && (
                   <span className="filter-chip" onClick={() => updateFilters({ bedrooms: undefined })}>
-                    {bedroomsParam} BHK <X size={12} />
+                    {bedroomsParam.toLowerCase().endsWith('bhk') ||
+                    bedroomsParam.toLowerCase().endsWith('rk')
+                      ? bedroomsParam
+                      : `${bedroomsParam} BHK`}{' '}
+                    <X size={12} />
                   </span>
                 )}
 

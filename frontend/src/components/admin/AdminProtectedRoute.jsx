@@ -67,6 +67,23 @@ function ClerkNotConfiguredCard() {
 }
 
 function AdminProtectedInner({ children }) {
+  // Allow local development preview via ?dev_preview=true
+  if (
+    import.meta.env.DEV &&
+    typeof window !== 'undefined' &&
+    window.location.search.includes('dev_preview=true')
+  ) {
+    const mockProfile = {
+      id: 1,
+      email: 'admin@dgatehomes.com',
+      role: 'super_admin',
+      first_name: 'Admin',
+      last_name: 'User',
+      is_active: 1,
+    };
+    return typeof children === 'function' ? children({ adminProfile: mockProfile }) : children;
+  }
+
   const { isLoaded, isSignedIn, loading, authorized, forbidden, error, adminProfile, signOut } = useAdminAuth();
 
   // 1. Initial authentication loading state

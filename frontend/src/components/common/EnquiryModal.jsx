@@ -128,7 +128,7 @@ export default function EnquiryModal({ isOpen, onClose, property }) {
 
         {/* Reused Existing "Speak With Specialist" Component */}
         <PropertyEnquiryForm
-          key={property?.id || property?.slug || 'generic-enquiry'}
+          key={`${property?.id || property?.slug || 'generic-enquiry'}-${property?.selectedBhk || 'all'}`}
           property={property}
         />
       </div>

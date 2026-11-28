@@ -86,19 +86,73 @@ function buildWhereClause(filters = {}) {
     params.push(filters.listing_type);
   }
 
-  if (filters.min_price !== undefined && filters.min_price !== null) {
-    conditions.push('price >= ?');
-    params.push(filters.min_price);
-  }
-
-  if (filters.max_price !== undefined && filters.max_price !== null) {
-    conditions.push('price <= ?');
-    params.push(filters.max_price);
-  }
-
   if (filters.bedrooms !== undefined && filters.bedrooms !== null) {
-    conditions.push('bedrooms = ?');
-    params.push(filters.bedrooms);
+    const rawVal = String(filters.bedrooms).trim();
+    const formattedBhk =
+      rawVal.toLowerCase().endsWith('bhk') || rawVal.toLowerCase().endsWith('rk')
+        ? rawVal
+        : `${rawVal} BHK`;
+    const numericBed = parseInt(rawVal, 10);
+    const validNumeric = !Number.isNaN(numericBed) && numericBed >= 0 ? numericBed : null;
+
+    const pbcConditions = [
+      'pbc.property_id = vw_public_properties.id',
+      '(pbc.bhk_type = ? OR pbc.bhk_type = ?)',
+    ];
+    const pbcParams = [rawVal, formattedBhk];
+
+    if (filters.min_price !== undefined && filters.min_price !== null) {
+      pbcConditions.push('(pbc.price >= ? OR (pbc.price IS NULL AND vw_public_properties.price >= ?))');
+      pbcParams.push(filters.min_price, filters.min_price);
+    }
+
+    if (filters.max_price !== undefined && filters.max_price !== null) {
+      pbcConditions.push('(pbc.price <= ? OR (pbc.price IS NULL AND vw_public_properties.price <= ?))');
+      pbcParams.push(filters.max_price, filters.max_price);
+    }
+
+    if (validNumeric !== null) {
+      const fallbackPriceConds = [];
+      const fallbackParams = [validNumeric];
+      if (filters.min_price !== undefined && filters.min_price !== null) {
+        fallbackPriceConds.push('vw_public_properties.price >= ?');
+        fallbackParams.push(filters.min_price);
+      }
+      if (filters.max_price !== undefined && filters.max_price !== null) {
+        fallbackPriceConds.push('vw_public_properties.price <= ?');
+        fallbackParams.push(filters.max_price);
+      }
+
+      const fallbackSql =
+        fallbackPriceConds.length > 0
+          ? `(vw_public_properties.bedrooms = ? AND ${fallbackPriceConds.join(' AND ')})`
+          : 'vw_public_properties.bedrooms = ?';
+
+      conditions.push(`(
+        EXISTS (
+          SELECT 1 FROM property_bhk_configurations pbc
+          WHERE ${pbcConditions.join(' AND ')}
+        )
+        OR ${fallbackSql}
+      )`);
+      params.push(...pbcParams, ...fallbackParams);
+    } else {
+      conditions.push(`EXISTS (
+        SELECT 1 FROM property_bhk_configurations pbc
+        WHERE ${pbcConditions.join(' AND ')}
+      )`);
+      params.push(...pbcParams);
+    }
+  } else {
+    if (filters.min_price !== undefined && filters.min_price !== null) {
+      conditions.push('price >= ?');
+      params.push(filters.min_price);
+    }
+
+    if (filters.max_price !== undefined && filters.max_price !== null) {
+      conditions.push('price <= ?');
+      params.push(filters.max_price);
+    }
   }
 
   if (filters.bathrooms !== undefined && filters.bathrooms !== null) {
@@ -136,6 +190,46 @@ async function findPublicProperties(filters = {}, pagination = { limit: 12, offs
 
   const queryParams = [...params, Number(pagination.limit), Number(pagination.offset)];
   const [rows] = await pool.query(query, queryParams);
+
+  if (rows.length > 0) {
+    const propertyIds = rows.map((r) => r.id);
+    const [bhkRows] = await pool.query(
+      `
+        SELECT
+          id,
+          property_id,
+          bhk_type,
+          bathrooms,
+          min_area,
+          max_area,
+          area_unit,
+          price,
+          max_price,
+          units_available,
+          variant_name,
+          sort_order
+        FROM property_bhk_configurations
+        WHERE property_id IN (?)
+        ORDER BY sort_order ASC, FIELD(bhk_type, '1 RK', '1 BHK', '2 BHK', '2.5 BHK', '3 BHK', '3.5 BHK', '4 BHK', '5+ BHK')
+      `,
+      [propertyIds]
+    );
+
+    const bhkMap = {};
+    const configMap = {};
+    for (const b of bhkRows) {
+      if (!bhkMap[b.property_id]) bhkMap[b.property_id] = [];
+      if (!configMap[b.property_id]) configMap[b.property_id] = [];
+      bhkMap[b.property_id].push(b.bhk_type);
+      configMap[b.property_id].push(b);
+    }
+
+    for (const row of rows) {
+      row.bhk_configurations = bhkMap[row.id] || [];
+      row.configurations = configMap[row.id] || [];
+    }
+  }
+
   return rows;
 }
 
@@ -321,6 +415,34 @@ async function findPropertyTypes() {
   return rows;
 }
 
+/**
+ * Retrieves BHK configurations assigned to a property.
+ * @param {number|string} propertyId
+ * @returns {Promise<any[]>}
+ */
+async function getPropertyBhkConfigurations(propertyId) {
+  const query = `
+    SELECT
+      id,
+      property_id,
+      bhk_type,
+      bathrooms,
+      min_area,
+      max_area,
+      area_unit,
+      price,
+      max_price,
+      units_available,
+      variant_name,
+      sort_order
+    FROM property_bhk_configurations
+    WHERE property_id = ?
+    ORDER BY sort_order ASC, FIELD(bhk_type, '1 RK', '1 BHK', '2 BHK', '2.5 BHK', '3 BHK', '3.5 BHK', '4 BHK', '5+ BHK')
+  `;
+  const [rows] = await pool.query(query, [propertyId]);
+  return rows;
+}
+
 module.exports = {
   findPublicProperties,
   countPublicProperties,
@@ -328,6 +450,7 @@ module.exports = {
   getPropertyImages,
   getPropertyAmenities,
   getPropertyTags,
+  getPropertyBhkConfigurations,
   getProjectById,
   getProjectUnitTypeById,
   findPropertyTypes,

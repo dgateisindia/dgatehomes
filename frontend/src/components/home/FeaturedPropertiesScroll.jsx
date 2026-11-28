@@ -270,11 +270,11 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
             }}
           >
             <AlertCircle size={32} style={{ color: 'var(--color-brand-amber)', margin: '0 auto 1rem' }} />
-            <h3 style={{ fontSize: '1.2rem', fontWeight: '800', marginBottom: '0.5rem' }}>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: '800', marginBottom: '0.5rem', color: '#FFFFFF' }}>
               Unable to load featured residences
             </h3>
             <p style={{ color: '#a8a29e', fontSize: '0.9rem', marginBottom: '1.5rem' }}>{error}</p>
-            <PrimaryButton variant="primary" onClick={refetch}>
+            <PrimaryButton variant="accent" icon={RefreshCw} onClick={refetch}>
               Try Again
             </PrimaryButton>
           </div>
@@ -520,10 +520,11 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
                         color: '#e7e5e4',
                       }}
                     >
-                      {prop.bedrooms > 0 && (
+                      {((Array.isArray(prop.bhk_configurations) && prop.bhk_configurations.length > 0) ||
+                        prop.bedrooms > 0) && (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                           <Bed size={15} style={{ color: 'var(--color-brand-yellow)' }} />
-                          {formatBhk(prop.bedrooms)}
+                          {formatBhk(prop.bedrooms, prop.bhk_configurations)}
                         </span>
                       )}
                       {prop.bathrooms > 0 && (

@@ -78,13 +78,17 @@ async function getPropertyBySlug(slug) {
   };
 
   // Fetch related child records in parallel
-  const [images, amenities, tags, project, unitType] = await Promise.all([
+  const [images, amenities, tags, bhkConfigurations, project, unitType] = await Promise.all([
     propertyRepository.getPropertyImages(rawProperty.id),
     propertyRepository.getPropertyAmenities(rawProperty.id),
     propertyRepository.getPropertyTags(rawProperty.id),
+    propertyRepository.getPropertyBhkConfigurations(rawProperty.id),
     rawProperty.project_id ? propertyRepository.getProjectById(rawProperty.project_id) : Promise.resolve(null),
     rawProperty.project_unit_type_id ? propertyRepository.getProjectUnitTypeById(rawProperty.project_unit_type_id) : Promise.resolve(null),
   ]);
+
+  property.configurations = bhkConfigurations || [];
+  property.bhk_configurations = (bhkConfigurations || []).map((r) => r.bhk_type || r);
 
   return {
     property,
@@ -93,6 +97,8 @@ async function getPropertyBySlug(slug) {
     tags: tags || [],
     project: project || null,
     unitType: unitType || null,
+    configurations: property.configurations,
+    bhkConfigurations: property.bhk_configurations,
   };
 }
 

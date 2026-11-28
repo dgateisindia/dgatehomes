@@ -7,14 +7,20 @@ import { CONTACT_CONFIG } from '../../config/contact';
 const PHONE_REGEX = /^\+?[0-9\s\-()]{7,20}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+function buildEnquiryMessage(prop) {
+  if (!prop?.title) return '';
+  if (prop.selectedBhk) {
+    return `I am interested in the ${prop.selectedBhk} configuration at "${prop.title}". Please send me the complete brochure, floor plan, and site visit schedule.`;
+  }
+  return `I am interested in "${prop.title}". Please send me the complete brochure, floor plan, and site visit schedule.`;
+}
+
 export default function PropertyEnquiryForm({ property }) {
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
     email: '',
-    message: property?.title
-      ? `I am interested in "${property.title}". Please send me the complete brochure, floor plan, and site visit schedule.`
-      : '',
+    message: buildEnquiryMessage(property),
   });
 
   const [loading, setLoading] = useState(false);
@@ -28,16 +34,14 @@ export default function PropertyEnquiryForm({ property }) {
     if (property) {
       setFormData((prev) => ({
         ...prev,
-        message: property.title
-          ? `I am interested in "${property.title}". Please send me the complete brochure, floor plan, and site visit schedule.`
-          : '',
+        message: buildEnquiryMessage(property),
       }));
       setError(null);
       setSuccess(false);
       setEnquiryId(null);
       setValidationErrors({});
     }
-  }, [property?.id, property?.title]);
+  }, [property?.id, property?.title, property?.selectedBhk]);
 
   const validate = () => {
     const errs = {};

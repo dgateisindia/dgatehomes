@@ -35,10 +35,34 @@ export default function HomePage({ enquiryModalOpen, setEnquiryModalOpen }) {
 
   const handleSelectCategory = (categoryTitle, propertyTypeId) => {
     const typeId = propertyTypeId || resolvePropertyTypeId(categoryTitle);
+    if (typeof window !== 'undefined') {
+      if (window.lenis && typeof window.lenis.scrollTo === 'function') {
+        try {
+          window.lenis.scrollTo(0, { immediate: true });
+        } catch (e) {
+          // Ignored
+        }
+      }
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    }
     navigate(buildPropertiesUrl({ property_type_id: typeId || undefined, listing_type: 'sale' }));
   };
 
   const handleSelectLocation = (locationName) => {
+    if (typeof window !== 'undefined') {
+      if (window.lenis && typeof window.lenis.scrollTo === 'function') {
+        try {
+          window.lenis.scrollTo(0, { immediate: true });
+        } catch (e) {
+          // Ignored
+        }
+      }
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    }
     navigate(buildPropertiesUrl({ location: locationName, listing_type: 'sale' }));
   };
 

@@ -57,7 +57,8 @@ export default function PropertyCategories({ onSelectCategory }) {
   const navigate = useNavigate();
   const { propertyTypes, loading } = usePropertyTypes();
 
-  const handleCardClick = (pt) => {
+  const handleCardClick = (e, pt) => {
+    if (e && e.preventDefault) e.preventDefault();
     if (onSelectCategory) {
       onSelectCategory(pt.name, pt.id);
     } else {
@@ -167,7 +168,7 @@ export default function PropertyCategories({ onSelectCategory }) {
               return (
                 <div
                   key={pt.id}
-                  onClick={() => handleCardClick(pt)}
+                  onClick={(e) => handleCardClick(e, pt)}
                   style={{
                     backgroundColor: 'var(--color-white)',
                     borderRadius: 'var(--radius-lg)',

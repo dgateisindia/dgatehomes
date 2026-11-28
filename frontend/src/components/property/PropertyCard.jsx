@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MapPin, Bed, Bath, Maximize2, Sparkles, ArrowUpRight } from 'lucide-react';
-import { formatPrice, formatArea, formatBhk } from '../../utils/formatters';
+import { formatPrice, formatPriceRange, formatArea, formatAreaRange, formatBhk } from '../../utils/formatters';
 import { ENABLE_RENT_LISTINGS } from '../../config/listingModes';
 
 // Fallback high-res real estate architectural photos
@@ -31,6 +31,32 @@ export default function PropertyCard({ property, onEnquire, onClick }) {
 
   const isRent = ENABLE_RENT_LISTINGS && property.listing_type === 'rent';
   const isFeatured = Boolean(property.is_featured);
+
+  // Configuration and price derivation
+  const configList = Array.isArray(property.configurations) ? property.configurations : [];
+  const prices = configList.map((c) => Number(c.price)).filter((p) => !Number.isNaN(p) && p > 0);
+  const minPrice = prices.length > 0 ? Math.min(...prices) : (property.price ? Number(property.price) : null);
+  const maxPrices = configList.map((c) => Number(c.max_price || c.price)).filter((p) => !Number.isNaN(p) && p > 0);
+  const maxPrice = maxPrices.length > 0 ? Math.max(...maxPrices) : null;
+
+  const minAreas = configList.map((c) => Number(c.min_area)).filter((a) => !Number.isNaN(a) && a > 0);
+  const lowestMinArea = minAreas.length > 0 ? Math.min(...minAreas) : (property.area ? Number(property.area) : null);
+  const maxAreas = configList.map((c) => Number(c.max_area || c.min_area)).filter((a) => !Number.isNaN(a) && a > 0);
+  const highestMaxArea = maxAreas.length > 0 ? Math.max(...maxAreas) : null;
+
+  const hasMultipleBhks =
+    (Array.isArray(property.bhk_configurations) && property.bhk_configurations.length > 1) ||
+    configList.length > 1;
+
+  const displayPrice =
+    hasMultipleBhks && minPrice
+      ? `Starting from ${formatPrice(minPrice, ENABLE_RENT_LISTINGS ? property.listing_type : 'sale')}`
+      : formatPriceRange(minPrice, maxPrice, ENABLE_RENT_LISTINGS ? property.listing_type : 'sale');
+
+  const displayArea =
+    lowestMinArea && highestMaxArea && highestMaxArea > lowestMinArea
+      ? formatAreaRange(lowestMinArea, highestMaxArea, property.area_unit || 'sqft')
+      : formatArea(property.area || lowestMinArea, property.area_unit);
 
   const handleCardClick = (e) => {
     if (onClick) {
@@ -193,7 +219,7 @@ export default function PropertyCard({ property, onEnquire, onClick }) {
               letterSpacing: '-0.02em',
             }}
           >
-            {formatPrice(property.price, ENABLE_RENT_LISTINGS ? property.listing_type : 'sale')}
+            {displayPrice}
           </span>
         </div>
       </div>
@@ -260,15 +286,39 @@ export default function PropertyCard({ property, onEnquire, onClick }) {
             marginBottom: '1.15rem',
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.2rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', color: 'var(--color-text-muted)' }}>
-              <Bed size={14} />
-              <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', fontWeight: '600' }}>Beds</span>
+          {/* Layout / Bed indicator (conditionally styled for residential) */}
+          {property.property_type_segment === 'residential' ||
+          (Array.isArray(property.bhk_configurations) && property.bhk_configurations.length > 0) ||
+          (property.bedrooms != null && property.bedrooms > 0) ? (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.2rem', textAlign: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', color: 'var(--color-text-muted)' }}>
+                <Bed size={14} />
+                <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', fontWeight: '600' }}>Beds</span>
+              </div>
+              <span
+                style={{
+                  fontSize:
+                    Array.isArray(property.bhk_configurations) && property.bhk_configurations.length > 1
+                      ? '0.76rem'
+                      : '0.88rem',
+                  fontWeight: '700',
+                  color: 'var(--color-black)',
+                  lineHeight: '1.2',
+                }}
+              >
+                {formatBhk(property.bedrooms, property.bhk_configurations)}
+              </span>
             </div>
-            <span style={{ fontSize: '0.88rem', fontWeight: '700', color: 'var(--color-black)' }}>
-              {property.bedrooms ? `${property.bedrooms} BHK` : 'N/A'}
-            </span>
-          </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.2rem', textAlign: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', color: 'var(--color-text-muted)' }}>
+                <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', fontWeight: '600' }}>Type</span>
+              </div>
+              <span style={{ fontSize: '0.82rem', fontWeight: '700', color: 'var(--color-black)', lineHeight: '1.2' }}>
+                {property.property_type || 'Plot / Site'}
+              </span>
+            </div>
+          )}
 
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.2rem', borderLeft: '1px solid #e5e7eb', borderRight: '1px solid #e5e7eb' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', color: 'var(--color-text-muted)' }}>
@@ -286,7 +336,7 @@ export default function PropertyCard({ property, onEnquire, onClick }) {
               <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', fontWeight: '600' }}>Area</span>
             </div>
             <span style={{ fontSize: '0.85rem', fontWeight: '700', color: 'var(--color-black)' }}>
-              {formatArea(property.area, property.area_unit)}
+              {displayArea}
             </span>
           </div>
         </div>

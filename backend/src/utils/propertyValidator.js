@@ -108,13 +108,13 @@ function validatePropertyQueryParams(query) {
     errors.push('min_price cannot be greater than max_price');
   }
 
-  // 9. Filter: bedrooms
+  // 9. Filter: bedrooms / BHK configuration
   if (query.bedrooms !== undefined && query.bedrooms !== '') {
-    const beds = Number(query.bedrooms);
-    if (!Number.isInteger(beds) || beds < 0) {
-      errors.push('bedrooms must be a non-negative integer');
+    const rawBhk = String(query.bedrooms).trim();
+    if (rawBhk.length > 50) {
+      errors.push('bedrooms filter must not exceed 50 characters');
     } else {
-      filters.bedrooms = beds;
+      filters.bedrooms = rawBhk;
     }
   }
 

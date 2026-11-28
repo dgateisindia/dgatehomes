@@ -33,6 +33,10 @@ export function useSmoothScroll(enabled = true) {
       infinite: false,
     });
 
+    if (typeof window !== 'undefined') {
+      window.lenis = lenis;
+    }
+
     // Synchronize Lenis scroll position with GSAP ScrollTrigger
     lenis.on('scroll', ScrollTrigger.update);
 
@@ -45,7 +49,19 @@ export function useSmoothScroll(enabled = true) {
     gsap.ticker.lagSmoothing(0);
 
     return () => {
-      lenis.destroy();
+      try {
+        lenis.stop();
+        lenis.scrollTo(0, { immediate: true });
+        lenis.destroy();
+      } catch (err) {
+        // Ignored
+      }
+      if (typeof window !== 'undefined') {
+        delete window.lenis;
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+      }
       gsap.ticker.remove(updateTicker);
       ScrollTrigger.getAll().forEach((trigger) => trigger.kill());
     };

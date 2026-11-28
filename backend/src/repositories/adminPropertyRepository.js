@@ -110,6 +110,45 @@ async function findAdminProperties({ filters, pagination, sort }) {
     pool.query(dataQuery, [...params, pagination.limit, pagination.offset]),
   ]);
 
+  if (rows.length > 0) {
+    const propertyIds = rows.map((r) => r.id);
+    const [bhkRows] = await pool.query(
+      `
+        SELECT
+          id,
+          property_id,
+          bhk_type,
+          bathrooms,
+          min_area,
+          max_area,
+          area_unit,
+          price,
+          max_price,
+          units_available,
+          variant_name,
+          sort_order
+        FROM property_bhk_configurations
+        WHERE property_id IN (?)
+        ORDER BY sort_order ASC, FIELD(bhk_type, '1 RK', '1 BHK', '2 BHK', '2.5 BHK', '3 BHK', '3.5 BHK', '4 BHK', '5+ BHK')
+      `,
+      [propertyIds]
+    );
+
+    const bhkMap = {};
+    const configMap = {};
+    for (const b of bhkRows) {
+      if (!bhkMap[b.property_id]) bhkMap[b.property_id] = [];
+      if (!configMap[b.property_id]) configMap[b.property_id] = [];
+      bhkMap[b.property_id].push(b.bhk_type);
+      configMap[b.property_id].push(b);
+    }
+
+    for (const row of rows) {
+      row.bhk_configurations = bhkMap[row.id] || [];
+      row.configurations = configMap[row.id] || [];
+    }
+  }
+
   return {
     rows,
     total: Number(countRow[0]?.total) || 0,
@@ -222,13 +261,39 @@ async function findAdminPropertyById(id) {
       )
     : Promise.resolve([[]]);
 
-  const [[amenities], [tags], [images], [projectRows], [unitTypeRows]] = await Promise.all([
+  const bhkPromise = pool.query(
+    `
+      SELECT
+        id,
+        property_id,
+        bhk_type,
+        bathrooms,
+        min_area,
+        max_area,
+        area_unit,
+        price,
+        max_price,
+        units_available,
+        variant_name,
+        sort_order
+      FROM property_bhk_configurations
+      WHERE property_id = ?
+      ORDER BY sort_order ASC, FIELD(bhk_type, '1 RK', '1 BHK', '2 BHK', '2.5 BHK', '3 BHK', '3.5 BHK', '4 BHK', '5+ BHK')
+    `,
+    [id]
+  );
+
+  const [[amenities], [tags], [images], [projectRows], [unitTypeRows], [bhkRows]] = await Promise.all([
     amenitiesPromise,
     tagsPromise,
     imagesPromise,
     projectPromise,
     unitTypePromise,
+    bhkPromise,
   ]);
+
+  property.configurations = bhkRows;
+  property.bhk_configurations = bhkRows.map((r) => r.bhk_type);
 
   const propertyType = property.property_type_id
     ? {
@@ -247,6 +312,8 @@ async function findAdminPropertyById(id) {
     tags,
     amenities,
     images,
+    configurations: bhkRows,
+    bhkConfigurations: property.bhk_configurations,
   };
 }
 
@@ -405,7 +472,45 @@ async function createPropertyTransaction(data, adminContext) {
 
     const propertyId = propResult.insertId;
 
-    // 2. Insert amenity mappings
+    // 2. Insert BHK configurations mappings with specifications
+    if (data.configurations && data.configurations.length > 0) {
+      const bhkPlaceholders = data.configurations.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+      const bhkParams = [];
+      for (let i = 0; i < data.configurations.length; i++) {
+        const c = data.configurations[i];
+        bhkParams.push(
+          propertyId,
+          c.bhk_type,
+          c.bathrooms !== undefined && c.bathrooms !== null && c.bathrooms !== '' ? Number(c.bathrooms) : null,
+          c.min_area !== undefined && c.min_area !== null && c.min_area !== '' ? Number(c.min_area) : null,
+          c.max_area !== undefined && c.max_area !== null && c.max_area !== '' ? Number(c.max_area) : null,
+          c.area_unit || 'sqft',
+          c.price !== undefined && c.price !== null && c.price !== '' ? Number(c.price) : null,
+          c.max_price !== undefined && c.max_price !== null && c.max_price !== '' ? Number(c.max_price) : null,
+          c.units_available !== undefined && c.units_available !== null && c.units_available !== '' ? Number(c.units_available) : null,
+          c.variant_name || null,
+          c.sort_order !== undefined ? Number(c.sort_order) : i
+        );
+      }
+      await connection.query(
+        `INSERT INTO property_bhk_configurations (
+          property_id, bhk_type, bathrooms, min_area, max_area, area_unit, price, max_price, units_available, variant_name, sort_order
+        ) VALUES ${bhkPlaceholders}`,
+        bhkParams
+      );
+    } else if (data.bhk_configurations && data.bhk_configurations.length > 0) {
+      const bhkPlaceholders = data.bhk_configurations.map(() => '(?, ?)').join(', ');
+      const bhkParams = [];
+      for (const bhk of data.bhk_configurations) {
+        bhkParams.push(propertyId, bhk);
+      }
+      await connection.query(
+        `INSERT INTO property_bhk_configurations (property_id, bhk_type) VALUES ${bhkPlaceholders}`,
+        bhkParams
+      );
+    }
+
+    // 3. Insert amenity mappings
     if (data.amenity_ids && data.amenity_ids.length > 0) {
       const amenityPlaceholders = data.amenity_ids.map(() => '(?, ?)').join(', ');
       const amenityParams = [];
@@ -453,6 +558,7 @@ async function createPropertyTransaction(data, adminContext) {
       location: data.location,
       property_type_id: data.property_type_id,
       listing_type: data.listing_type,
+      bhk_configurations: data.bhk_configurations,
       status: 'draft',
       is_featured: data.is_featured,
       amenity_ids: data.amenity_ids,
@@ -561,7 +667,46 @@ async function updatePropertyTransaction(id, data, existingBundle, adminContext)
       id,
     ]);
 
-    // 2. Sync amenity mappings
+    // 2. Sync BHK configurations mappings with specifications
+    await connection.query('DELETE FROM property_bhk_configurations WHERE property_id = ?', [id]);
+    if (data.configurations && data.configurations.length > 0) {
+      const bhkPlaceholders = data.configurations.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+      const bhkParams = [];
+      for (let i = 0; i < data.configurations.length; i++) {
+        const c = data.configurations[i];
+        bhkParams.push(
+          id,
+          c.bhk_type,
+          c.bathrooms !== undefined && c.bathrooms !== null && c.bathrooms !== '' ? Number(c.bathrooms) : null,
+          c.min_area !== undefined && c.min_area !== null && c.min_area !== '' ? Number(c.min_area) : null,
+          c.max_area !== undefined && c.max_area !== null && c.max_area !== '' ? Number(c.max_area) : null,
+          c.area_unit || 'sqft',
+          c.price !== undefined && c.price !== null && c.price !== '' ? Number(c.price) : null,
+          c.max_price !== undefined && c.max_price !== null && c.max_price !== '' ? Number(c.max_price) : null,
+          c.units_available !== undefined && c.units_available !== null && c.units_available !== '' ? Number(c.units_available) : null,
+          c.variant_name || null,
+          c.sort_order !== undefined ? Number(c.sort_order) : i
+        );
+      }
+      await connection.query(
+        `INSERT INTO property_bhk_configurations (
+          property_id, bhk_type, bathrooms, min_area, max_area, area_unit, price, max_price, units_available, variant_name, sort_order
+        ) VALUES ${bhkPlaceholders}`,
+        bhkParams
+      );
+    } else if (data.bhk_configurations && data.bhk_configurations.length > 0) {
+      const bhkPlaceholders = data.bhk_configurations.map(() => '(?, ?)').join(', ');
+      const bhkParams = [];
+      for (const bhk of data.bhk_configurations) {
+        bhkParams.push(id, bhk);
+      }
+      await connection.query(
+        `INSERT INTO property_bhk_configurations (property_id, bhk_type) VALUES ${bhkPlaceholders}`,
+        bhkParams
+      );
+    }
+
+    // 3. Sync amenity mappings
     await connection.query('DELETE FROM property_amenities WHERE property_id = ?', [id]);
     if (data.amenity_ids && data.amenity_ids.length > 0) {
       const amenityPlaceholders = data.amenity_ids.map(() => '(?, ?)').join(', ');
@@ -615,6 +760,7 @@ async function updatePropertyTransaction(id, data, existingBundle, adminContext)
       property_type_id: existing.property_type_id,
       listing_type: existing.listing_type,
       bedrooms: existing.bedrooms,
+      bhk_configurations: existing.bhk_configurations || existingBundle.bhkConfigurations || [],
       bathrooms: existing.bathrooms,
       area: existing.area ? Number(existing.area) : null,
       area_unit: existing.area_unit,
@@ -634,6 +780,7 @@ async function updatePropertyTransaction(id, data, existingBundle, adminContext)
       property_type_id: data.property_type_id,
       listing_type: data.listing_type,
       bedrooms: data.bedrooms,
+      bhk_configurations: data.bhk_configurations,
       bathrooms: data.bathrooms,
       area: data.area,
       area_unit: data.area_unit,

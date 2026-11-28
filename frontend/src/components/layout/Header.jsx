@@ -71,7 +71,7 @@ export default function Header({ onOpenEnquiry }) {
               </a>
 
               <a
-                href={CONTACT.secondaryPhoneHref}
+                href={CONTACT.primaryPhoneHref}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -84,7 +84,7 @@ export default function Header({ onOpenEnquiry }) {
                 onMouseLeave={(e) => (e.currentTarget.style.color = '#EDECE6')}
               >
                 <Phone size={13} style={{ color: 'var(--color-brand-yellow)' }} />
-                <span>{CONTACT.secondaryPhoneDisplay}</span>
+                <span>{CONTACT.primaryPhoneDisplay}</span>
               </a>
 
               <span className="top-bar-hours" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>

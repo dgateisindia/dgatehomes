@@ -28,7 +28,7 @@ import PropertyGallery from '../components/property/PropertyGallery';
 import PropertyEnquiryForm from '../components/property/PropertyEnquiryForm';
 import EnquiryModal from '../components/common/EnquiryModal';
 import { propertyService } from '../services/propertyService';
-import { formatPrice, formatArea, formatBhk } from '../utils/formatters';
+import { formatPrice, formatPriceRange, formatArea, formatAreaRange, formatBhk } from '../utils/formatters';
 import { getAmenityIcon } from '../utils/amenityIcons';
 import { CONTACT_CONFIG } from '../config/contact';
 import { ENABLE_RENT_LISTINGS } from '../config/listingModes';
@@ -51,7 +51,19 @@ export default function PropertyDetailPage({
   const setEnquiryModalOpen = propSetEnquiryModalOpen || setLocalModalOpen;
 
   // Active property context: dynamically resolved from props, API data, or navigation state
-  const currentProperty = propProperty || data?.property || selectedProperty;
+  const currentProperty = selectedProperty || propProperty || data?.property;
+
+  const unitConfigurations =
+    Array.isArray(currentProperty?.configurations) && currentProperty.configurations.length > 0
+      ? currentProperty.configurations
+      : Array.isArray(data?.configurations) && data.configurations.length > 0
+      ? data.configurations
+      : [];
+
+  const configMinAreas = unitConfigurations.map((c) => Number(c.min_area)).filter((a) => !Number.isNaN(a) && a > 0);
+  const lowestConfigMinArea = configMinAreas.length > 0 ? Math.min(...configMinAreas) : null;
+  const configMaxAreas = unitConfigurations.map((c) => Number(c.max_area || c.min_area)).filter((a) => !Number.isNaN(a) && a > 0);
+  const highestConfigMaxArea = configMaxAreas.length > 0 ? Math.max(...configMaxAreas) : null;
 
   const fetchProperty = () => {
     setLoading(true);
@@ -348,7 +360,9 @@ export default function PropertyDetailPage({
                       letterSpacing: '-0.02em',
                     }}
                   >
-                    {formatPrice(property.price, ENABLE_RENT_LISTINGS ? property.listing_type : 'sale')}
+                    {unitConfigurations.length > 1
+                      ? `Starting from ${formatPrice(property.price, ENABLE_RENT_LISTINGS ? property.listing_type : 'sale')}`
+                      : formatPrice(property.price, ENABLE_RENT_LISTINGS ? property.listing_type : 'sale')}
                   </span>
                 </div>
               </div>
@@ -404,15 +418,19 @@ export default function PropertyDetailPage({
                   gap: '1.25rem',
                 }}
               >
-                {/* Bedrooms */}
-                <div style={{ padding: '1.15rem', backgroundColor: 'var(--color-bg-subtle)', borderRadius: 'var(--radius-md)', border: '1px solid #f3f4f6' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: 'var(--color-text-muted)', fontSize: '0.75rem', textTransform: 'uppercase', fontWeight: '700' }}>
-                    <Bed size={15} /> Bedrooms
+                {/* Bedrooms / Layout Configurations */}
+                {(property.property_type_segment === 'residential' ||
+                  (Array.isArray(property.bhk_configurations) && property.bhk_configurations.length > 0) ||
+                  (property.bedrooms != null && property.bedrooms > 0)) && (
+                  <div style={{ padding: '1.15rem', backgroundColor: 'var(--color-bg-subtle)', borderRadius: 'var(--radius-md)', border: '1px solid #f3f4f6' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: 'var(--color-text-muted)', fontSize: '0.75rem', textTransform: 'uppercase', fontWeight: '700' }}>
+                      <Bed size={15} /> Configurations
+                    </div>
+                    <div style={{ fontSize: '1.2rem', fontWeight: '800', color: 'var(--color-black)', marginTop: '0.35rem', wordBreak: 'break-word' }}>
+                      {formatBhk(property.bedrooms, property.bhk_configurations)}
+                    </div>
                   </div>
-                  <div style={{ fontSize: '1.2rem', fontWeight: '800', color: 'var(--color-black)', marginTop: '0.35rem' }}>
-                    {property.bedrooms ? `${property.bedrooms} BHK` : 'N/A'}
-                  </div>
-                </div>
+                )}
 
                 {/* Bathrooms */}
                 <div style={{ padding: '1.15rem', backgroundColor: 'var(--color-bg-subtle)', borderRadius: 'var(--radius-md)', border: '1px solid #f3f4f6' }}>
@@ -430,7 +448,9 @@ export default function PropertyDetailPage({
                     <Maximize2 size={15} /> Super Built-up Area
                   </div>
                   <div style={{ fontSize: '1.2rem', fontWeight: '800', color: 'var(--color-black)', marginTop: '0.35rem' }}>
-                    {formatArea(property.area, property.area_unit)}
+                    {lowestConfigMinArea && highestConfigMaxArea && highestConfigMaxArea > lowestConfigMinArea
+                      ? formatAreaRange(lowestConfigMinArea, highestConfigMaxArea, property.area_unit || 'sqft')
+                      : formatArea(property.area, property.area_unit)}
                   </div>
                 </div>
 
@@ -457,6 +477,162 @@ export default function PropertyDetailPage({
                 )}
               </div>
             </div>
+
+            {/* Dedicated Available Unit Configurations & Pricing Section */}
+            {unitConfigurations.length > 0 && (
+              <div
+                style={{
+                  backgroundColor: 'var(--color-white)',
+                  borderRadius: 'var(--radius-xl)',
+                  border: '1px solid var(--color-border)',
+                  padding: '2rem',
+                  marginBottom: '2rem',
+                  boxShadow: 'var(--shadow-sm)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                    <div
+                      style={{
+                        width: '38px',
+                        height: '38px',
+                        borderRadius: 'var(--radius-sm)',
+                        backgroundColor: 'var(--color-yellow-light)',
+                        color: 'var(--color-yellow-hover)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Layers size={20} />
+                    </div>
+                    <div>
+                      <h2 style={{ fontSize: '1.25rem', fontWeight: '800', color: 'var(--color-black-heading)', margin: 0 }}>
+                        Available Unit Configurations &amp; Pricing
+                      </h2>
+                      <span style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>
+                        Select any unit layout below to receive dedicated pricing, floor plan, and site visit schedule
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                    gap: '1.25rem',
+                  }}
+                >
+                  {unitConfigurations.map((config) => {
+                    const bhk = config.bhk_type;
+                    return (
+                      <div
+                        key={config.id || bhk}
+                        style={{
+                          backgroundColor: 'var(--color-bg-subtle)',
+                          borderRadius: 'var(--radius-lg)',
+                          border: '1px solid var(--color-border)',
+                          padding: '1.35rem',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                          gap: '1.15rem',
+                          transition: 'all 0.2s ease',
+                          boxShadow: 'var(--shadow-sm)',
+                        }}
+                      >
+                        {/* Top bar with BHK badge & Availability */}
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                backgroundColor: 'var(--color-navy-primary, #171052)',
+                                color: '#ffffff',
+                                fontWeight: '800',
+                                fontSize: '0.9rem',
+                                padding: '0.35rem 0.85rem',
+                                borderRadius: '6px',
+                              }}
+                            >
+                              <Bed size={15} />
+                              {bhk}
+                            </span>
+
+                            {config.units_available != null && (
+                              <span
+                                style={{
+                                  fontSize: '0.75rem',
+                                  fontWeight: '700',
+                                  color: config.units_available > 0 ? '#15803d' : '#991b1b',
+                                  backgroundColor: config.units_available > 0 ? '#dcfce7' : '#fee2e2',
+                                  padding: '0.2rem 0.55rem',
+                                  borderRadius: 'var(--radius-full)',
+                                }}
+                              >
+                                {config.units_available > 0 ? `${config.units_available} Available` : 'Sold Out'}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Price Range */}
+                          <div style={{ fontSize: '1.35rem', fontWeight: '900', color: 'var(--color-black-heading)', marginBottom: '0.65rem' }}>
+                            {formatPriceRange(config.price, config.max_price, property.listing_type, true)}
+                          </div>
+
+                          {/* Specifications Grid */}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', fontSize: '0.86rem', color: 'var(--color-text-secondary)' }}>
+                            {(config.min_area || config.max_area) && (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                                <Maximize2 size={14} style={{ color: 'var(--color-yellow-primary)', flexShrink: 0 }} />
+                                <span>
+                                  Area: <strong>{formatAreaRange(config.min_area, config.max_area, config.area_unit || property.area_unit || 'sqft')}</strong>
+                                </span>
+                              </div>
+                            )}
+
+                            {config.bathrooms != null && (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                                <Bath size={14} style={{ color: 'var(--color-yellow-primary)', flexShrink: 0 }} />
+                                <span>
+                                  Bathrooms: <strong>{config.bathrooms} {config.bathrooms === 1 ? 'Bath' : 'Baths'}</strong>
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* CTA button for this specific BHK */}
+                        <PrimaryButton
+                          variant="secondary"
+                          size="sm"
+                          fullWidth
+                          onClick={() => {
+                            setSelectedProperty({
+                              ...property,
+                              selectedBhk: bhk,
+                              selectedConfig: config,
+                            });
+                            setEnquiryModalOpen(true);
+                          }}
+                          style={{
+                            fontWeight: '700',
+                            backgroundColor: 'var(--color-navy-primary, #171052)',
+                            color: '#ffffff',
+                            border: 'none',
+                          }}
+                        >
+                          Enquire for {bhk}
+                        </PrimaryButton>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* 3. Description Section */}
             <div
