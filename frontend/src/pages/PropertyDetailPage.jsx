@@ -194,7 +194,7 @@ export default function PropertyDetailPage({
     );
   }
 
-  const { property, images, amenities, tags, project, unitType } = data;
+  const { property, images, videos, amenities, tags, project, unitType } = data;
   const isRent = ENABLE_RENT_LISTINGS && property.listing_type === 'rent';
 
   const whatsappUrl = CONTACT_CONFIG.getWhatsAppUrl(property.title, property.slug);
@@ -275,7 +275,7 @@ export default function PropertyDetailPage({
           {/* Main Left Column */}
           <main style={{ minWidth: 0 }}>
             {/* 1. Property Image Section (Main image + thumbnail gallery sorted by sort_order with cover first) */}
-            <PropertyGallery images={images} title={property.title} />
+            <PropertyGallery images={images} videos={videos} title={property.title} />
 
             {/* 2. Main Property Information Header */}
             <div

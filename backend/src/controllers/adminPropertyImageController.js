@@ -30,7 +30,7 @@ async function uploadImages(req, res, next) {
     return res.status(201).json({
       success: true,
       message: 'Images uploaded successfully.',
-      data: images,
+      data: { images },
     });
   } catch (error) {
     return next(error);
@@ -52,7 +52,7 @@ async function reorderImages(req, res, next) {
     return res.status(200).json({
       success: true,
       message: 'Images reordered successfully.',
-      data: images,
+      data: { images },
     });
   } catch (error) {
     return next(error);
@@ -75,7 +75,7 @@ async function updateImageMetadata(req, res, next) {
     return res.status(200).json({
       success: true,
       message: 'Image metadata updated successfully.',
-      data: images,
+      data: { images },
     });
   } catch (error) {
     return next(error);
@@ -97,7 +97,7 @@ async function setCoverImage(req, res, next) {
     return res.status(200).json({
       success: true,
       message: 'Cover image updated successfully.',
-      data: images,
+      data: { images },
     });
   } catch (error) {
     return next(error);
@@ -119,7 +119,7 @@ async function deleteImage(req, res, next) {
     return res.status(200).json({
       success: true,
       message: 'Image deleted successfully.',
-      data: images,
+      data: { images },
     });
   } catch (error) {
     return next(error);

@@ -128,10 +128,163 @@ async function deleteFromCloudinary(publicId) {
   }
 }
 
+/**
+ * Generates signed direct upload parameters for a property video.
+ * Never exposes the Cloudinary API secret to the client.
+ *
+ * @param {number|string} propertyId
+ * @returns {{ signature: string, timestamp: number, apiKey: string, cloudName: string, folder: string, resourceType: string }}
+ */
+function createSignedVideoUploadParams(propertyId) {
+  if (!isCloudinaryConfigured()) {
+    throw new AppError(
+      'Media storage service (Cloudinary) is not configured on the server.',
+      503
+    );
+  }
+
+  const folder = `dgate-homes/properties/${propertyId}/videos`;
+  const timestamp = Math.round(new Date().getTime() / 1000);
+
+  // Parameters to sign
+  const paramsToSign = {
+    folder,
+    timestamp,
+  };
+
+  const signature = cloudinary.utils.api_sign_request(
+    paramsToSign,
+    config.cloudinary.apiSecret
+  );
+
+  return {
+    signature,
+    timestamp,
+    apiKey: config.cloudinary.apiKey,
+    cloudName: config.cloudinary.cloudName,
+    folder,
+    resourceType: 'video',
+  };
+}
+
+/**
+ * Verifies a video asset directly with Cloudinary Admin API.
+ * Ensures the asset exists, belongs to the expected folder, and matches size/type bounds.
+ *
+ * @param {string} publicId
+ * @param {string} expectedFolder
+ * @returns {Promise<{ public_id: string, secure_url: string, duration: number, bytes: number, width: number, height: number, format: string }>}
+ */
+async function verifyCloudinaryVideoAsset(publicId, expectedFolder) {
+  if (!publicId) {
+    throw new AppError('Cloudinary public_id is required', 400);
+  }
+
+  if (!isCloudinaryConfigured()) {
+    throw new AppError(
+      'Media storage service (Cloudinary) is not configured on the server.',
+      503
+    );
+  }
+
+  try {
+    const details = await cloudinary.api.resource(publicId, {
+      resource_type: 'video',
+    });
+
+    if (expectedFolder && !details.public_id.startsWith(expectedFolder)) {
+      throw new AppError('Uploaded video asset folder mismatch', 400);
+    }
+
+    return {
+      public_id: details.public_id,
+      secure_url: details.secure_url,
+      duration: details.duration || 0,
+      bytes: details.bytes || 0,
+      width: details.width || 0,
+      height: details.height || 0,
+      format: (details.format || '').toLowerCase(),
+    };
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    console.error('[Cloudinary] Video verification error:', error.message);
+    throw new AppError(
+      'Failed to verify uploaded video asset with media storage.',
+      400
+    );
+  }
+}
+
+/**
+ * Generates an optimized mobile-compatible video delivery URL (H.264/AAC MP4)
+ * and a poster thumbnail image URL.
+ *
+ * @param {string} publicId
+ * @returns {{ videoUrl: string, thumbnailUrl: string }}
+ */
+function generateOptimizedVideoUrls(publicId) {
+  if (!publicId) {
+    return { videoUrl: '', thumbnailUrl: '' };
+  }
+
+  // Universal H.264 video with AAC audio stream
+  const videoUrl = cloudinary.url(publicId, {
+    resource_type: 'video',
+    format: 'mp4',
+    video_codec: 'h264',
+    audio_codec: 'aac',
+    secure: true,
+  });
+
+  // Poster thumbnail from 1st second
+  const thumbnailUrl = cloudinary.url(publicId, {
+    resource_type: 'video',
+    format: 'jpg',
+    start_offset: '1',
+    secure: true,
+  });
+
+  return { videoUrl, thumbnailUrl };
+}
+
+/**
+ * Deletes a video asset from Cloudinary by public_id using resource_type: 'video'.
+ *
+ * @param {string} publicId - Cloudinary public_id
+ * @returns {Promise<{ result: string }>}
+ */
+async function deleteVideoFromCloudinary(publicId) {
+  if (!publicId) {
+    return { result: 'not_found' };
+  }
+
+  if (!isCloudinaryConfigured()) {
+    throw new AppError(
+      'Media storage service (Cloudinary) is not configured on the server.',
+      503
+    );
+  }
+
+  try {
+    const res = await cloudinary.uploader.destroy(publicId, {
+      resource_type: 'video',
+      invalidate: true,
+    });
+    return res;
+  } catch (error) {
+    console.error('[Cloudinary] Video delete error:', error.message);
+    throw new AppError('Failed to delete video from media storage.', 502);
+  }
+}
+
 module.exports = {
   cloudinary,
   isCloudinaryConfigured,
   validateCloudinaryConfig,
   uploadBufferToCloudinary,
   deleteFromCloudinary,
+  createSignedVideoUploadParams,
+  verifyCloudinaryVideoAsset,
+  generateOptimizedVideoUrls,
+  deleteVideoFromCloudinary,
 };

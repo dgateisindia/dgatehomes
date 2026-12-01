@@ -101,32 +101,51 @@ export async function getAdminProjects(token) {
 
 /**
  * POST /api/admin/properties/:propertyId/images
- * Multipart form upload for one or more property images.
+ * Multipart form upload for one or more property images with real-time XHR progress.
  */
-export async function uploadPropertyImages(token, propertyId, formData) {
+export function uploadPropertyImages(token, propertyId, formData, onProgress) {
   if (!token) {
-    throw new Error('Authentication token is required.');
+    return Promise.reject(new Error('Authentication token is required.'));
   }
 
-  const response = await fetch(`${API_BASE_URL}/admin/properties/${propertyId}/images`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      // Do NOT set Content-Type manually so browser sets multipart/form-data with boundary
-    },
-    body: formData,
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE_URL}/admin/properties/${propertyId}/images`);
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+
+    if (xhr.upload && typeof onProgress === 'function') {
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) {
+          const percent = Math.round((e.loaded / e.total) * 100);
+          onProgress(percent);
+        }
+      };
+    }
+
+    xhr.onload = () => {
+      let data = {};
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        data = {};
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(data);
+      } else {
+        const error = new Error(data.message || `Image upload failed with status ${xhr.status}`);
+        error.status = xhr.status;
+        error.success = false;
+        reject(error);
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('Network error during image upload. Check internet connection and server status.'));
+    };
+
+    xhr.send(formData);
   });
-
-  const data = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    const error = new Error(data.message || `Image upload failed with status ${response.status}`);
-    error.status = response.status;
-    error.success = false;
-    throw error;
-  }
-
-  return data;
 }
 
 /**
@@ -174,4 +193,68 @@ export async function deletePropertyImage(token, propertyId, imageId) {
     method: 'DELETE',
   });
 }
+
+/**
+ * POST /api/admin/properties/:propertyId/videos/sign-upload
+ * Get signed direct upload parameters for Cloudinary video upload.
+ */
+export async function getSignedVideoUploadParams(token, propertyId) {
+  return adminRequest(`/admin/properties/${propertyId}/videos/sign-upload`, token, {
+    method: 'POST',
+  });
+}
+
+/**
+ * POST /api/admin/properties/:propertyId/videos
+ * Persist newly uploaded Cloudinary video metadata.
+ */
+export async function savePropertyVideoMetadata(token, propertyId, payload) {
+  return adminRequest(`/admin/properties/${propertyId}/videos`, token, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * GET /api/admin/properties/:propertyId/videos
+ * List all videos for a property.
+ */
+export async function getPropertyVideos(token, propertyId) {
+  return adminRequest(`/admin/properties/${propertyId}/videos`, token, {
+    method: 'GET',
+  });
+}
+
+/**
+ * PATCH /api/admin/properties/:propertyId/videos/:videoId
+ * Update video title.
+ */
+export async function updatePropertyVideoTitle(token, propertyId, videoId, title) {
+  return adminRequest(`/admin/properties/${propertyId}/videos/${videoId}`, token, {
+    method: 'PATCH',
+    body: JSON.stringify({ title }),
+  });
+}
+
+/**
+ * PATCH /api/admin/properties/:propertyId/videos/reorder
+ * Reorder property videos atomically.
+ */
+export async function reorderPropertyVideos(token, propertyId, videosOrder) {
+  return adminRequest(`/admin/properties/${propertyId}/videos/reorder`, token, {
+    method: 'PATCH',
+    body: JSON.stringify({ videos: videosOrder }),
+  });
+}
+
+/**
+ * DELETE /api/admin/properties/:propertyId/videos/:videoId
+ * Delete a property video from Cloudinary and database.
+ */
+export async function deletePropertyVideo(token, propertyId, videoId) {
+  return adminRequest(`/admin/properties/${propertyId}/videos/${videoId}`, token, {
+    method: 'DELETE',
+  });
+}
+
 

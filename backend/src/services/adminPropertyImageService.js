@@ -1,4 +1,5 @@
 const AppError = require('../utils/appError');
+const config = require('../config/env');
 const {
   uploadBufferToCloudinary,
   deleteFromCloudinary,
@@ -31,6 +32,16 @@ async function uploadPropertyImages(rawPropertyId, files, rawBody = {}, adminCon
 
   if (!Array.isArray(files) || files.length === 0) {
     throw new AppError('At least one image file is required for upload', 400);
+  }
+
+  // Validate property-level maximum images limit (configurable, default 20)
+  const maxImagesPerProperty = config.media?.maxImagesPerProperty || 20;
+  const currentCount = await adminPropertyImageRepository.countImagesByPropertyId(propertyId);
+  if (currentCount + files.length > maxImagesPerProperty) {
+    throw new AppError(
+      `Property currently has ${currentCount} image(s). Uploading ${files.length} more would exceed the limit of ${maxImagesPerProperty} images per property.`,
+      400
+    );
   }
 
   // Parse optional per-file captions / alt_texts if provided

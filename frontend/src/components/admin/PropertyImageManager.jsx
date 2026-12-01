@@ -55,6 +55,7 @@ export default function PropertyImageManager({
 
   // Action loading states
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [savingOrder, setSavingOrder] = useState(false);
   const [activeImageActionId, setActiveImageActionId] = useState(null);
 
@@ -158,6 +159,7 @@ export default function PropertyImageManager({
     if (stagedFiles.length === 0 || uploading) return;
 
     setUploading(true);
+    setUploadProgress(0);
     setError(null);
     setSuccessMessage(null);
 
@@ -177,7 +179,17 @@ export default function PropertyImageManager({
       formData.append('captions', JSON.stringify(captions));
       formData.append('alt_texts', JSON.stringify(altTexts));
 
-      const res = await uploadPropertyImages(token, propertyId, formData);
+      const res = await uploadPropertyImages(token, propertyId, formData, (pct) => {
+        setUploadProgress(pct);
+      });
+
+      // Verify response contains persisted images before declaring success
+      const uploadedImages = res?.data?.images || res?.data;
+      if (!res?.success || !Array.isArray(uploadedImages)) {
+        throw new Error(res?.message || 'Upload completed but server did not return saved images.');
+      }
+
+      const uploadedCount = stagedFiles.length;
 
       // Revoke preview URLs and clear staging queue
       stagedFiles.forEach((item) => {
@@ -185,16 +197,15 @@ export default function PropertyImageManager({
       });
       setStagedFiles([]);
 
-      if (res.data?.images) {
-        syncUpdatedImages(
-          res.data.images,
-          res.message || `${stagedFiles.length} image(s) uploaded to Cloudinary.`
-        );
-      }
+      syncUpdatedImages(
+        uploadedImages,
+        res.message || `${uploadedCount} image(s) uploaded to Cloudinary and saved.`
+      );
     } catch (err) {
       setError(err.message || 'Failed to upload images. Please try again.');
     } finally {
       setUploading(false);
+      setUploadProgress(0);
     }
   };
 
@@ -207,8 +218,10 @@ export default function PropertyImageManager({
     try {
       const token = await getToken();
       const res = await setPropertyCoverImage(token, propertyId, imageId);
-      if (res.data?.images) {
-        syncUpdatedImages(res.data.images, 'Cover image updated.');
+      // Verify response contains persisted images before declaring success
+      const updatedImages = res?.data?.images || res?.data;
+      if (Array.isArray(updatedImages)) {
+        syncUpdatedImages(updatedImages, 'Cover image updated.');
       }
     } catch (err) {
       setError(err.message || 'Failed to set cover image.');
@@ -241,8 +254,9 @@ export default function PropertyImageManager({
       });
 
       setEditingImageId(null);
-      if (res.data?.images) {
-        syncUpdatedImages(res.data.images, 'Image caption and alt text saved.');
+      const updatedImages = res?.data?.images || res?.data;
+      if (Array.isArray(updatedImages)) {
+        syncUpdatedImages(updatedImages, 'Image caption and alt text saved.');
       }
     } catch (err) {
       setError(err.message || 'Failed to update image metadata.');
@@ -262,9 +276,10 @@ export default function PropertyImageManager({
       const res = await deletePropertyImage(token, propertyId, imageId);
       setConfirmDeleteId(null);
 
-      if (res.data?.images) {
+      const updatedImages = res?.data?.images || res?.data;
+      if (Array.isArray(updatedImages)) {
         syncUpdatedImages(
-          res.data.images,
+          updatedImages,
           'Image deleted from Cloudinary and database.'
         );
       }
@@ -338,8 +353,9 @@ export default function PropertyImageManager({
       }));
 
       const res = await reorderPropertyImages(token, propertyId, orderPayload);
-      if (res.data?.images) {
-        syncUpdatedImages(res.data.images, 'Gallery image sort order saved.');
+      const updatedImages = res?.data?.images || res?.data;
+      if (Array.isArray(updatedImages)) {
+        syncUpdatedImages(updatedImages, 'Gallery image sort order saved.');
       }
     } catch (err) {
       setError(err.message || 'Failed to save image order.');
@@ -387,7 +403,7 @@ export default function PropertyImageManager({
               margin: 0,
             }}
           >
-            8. Property Media &amp; Cloudinary Gallery ({images.length})
+            8.1 Property Images &amp; Cloudinary Gallery ({images.length})
           </h2>
         </div>
 
@@ -634,7 +650,11 @@ export default function PropertyImageManager({
                       size={15}
                       style={{ animation: 'spin 1s linear infinite' }}
                     />
-                    Uploading to Cloudinary...
+                    {uploadProgress > 0 && uploadProgress < 100
+                      ? `Uploading (${uploadProgress}%)...`
+                      : uploadProgress === 100
+                      ? 'Saving to Cloudinary & Database...'
+                      : 'Uploading to Cloudinary...'}
                   </>
                 ) : (
                   <>

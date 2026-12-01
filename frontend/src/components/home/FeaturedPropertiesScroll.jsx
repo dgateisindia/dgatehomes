@@ -17,17 +17,9 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useFeaturedProperties } from '../../hooks/useFeaturedProperties';
 import { formatPrice, formatArea, formatBhk } from '../../utils/formatters';
 import PrimaryButton from '../common/PrimaryButton';
+import { getPropertyCoverImage, handlePropertyImageError } from '../../utils/propertyImages';
 
 gsap.registerPlugin(ScrollTrigger);
-
-// Fallback high-res real estate photos
-const FALLBACK_IMAGES = [
-  'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1200&q=80',
-  'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80',
-  'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1200&q=80',
-  'https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?auto=format&fit=crop&w=1200&q=80',
-  'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=1200&q=80',
-];
 
 export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnquiry }) {
   const navigate = useNavigate();
@@ -319,11 +311,7 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
             }}
           >
             {properties.map((prop, index) => {
-              const fallbackIndex = Math.abs((prop.id || index) % FALLBACK_IMAGES.length);
-              const imageUrl =
-                prop.image_url ||
-                (prop.images && prop.images.length > 0 ? prop.images[0].image_url : null) ||
-                FALLBACK_IMAGES[fallbackIndex];
+              const imageUrl = getPropertyCoverImage(prop);
 
               return (
                 <div
@@ -357,6 +345,7 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
                       alt={prop.title}
                       loading="lazy"
                       className="property-parallax-img"
+                      onError={handlePropertyImageError}
                       style={{
                         width: '120%',
                         height: '120%',

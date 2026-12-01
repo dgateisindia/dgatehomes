@@ -3,15 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { MapPin, Bed, Bath, Maximize2, Sparkles, ArrowUpRight } from 'lucide-react';
 import { formatPrice, formatPriceRange, formatArea, formatAreaRange, formatBhk } from '../../utils/formatters';
 import { ENABLE_RENT_LISTINGS } from '../../config/listingModes';
-
-// Fallback high-res real estate architectural photos
-const FALLBACK_IMAGES = [
-  'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?auto=format&fit=crop&w=800&q=80',
-  'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80',
-];
+import { getPropertyCoverImage, handlePropertyImageError } from '../../utils/propertyImages';
 
 /**
  * Premium Property Card component.
@@ -22,12 +14,9 @@ export default function PropertyCard({ property, onEnquire, onClick }) {
 
   if (!property) return null;
 
-  // Determine display image: property may have image_url directly from view or child images
-  const fallbackIndex = Math.abs((property.id || 1) % FALLBACK_IMAGES.length);
-  const imageUrl =
-    property.image_url ||
-    (property.images && property.images.length > 0 ? property.images[0].image_url : null) ||
-    FALLBACK_IMAGES[fallbackIndex];
+  // Determine display image strictly:
+  // 1. Uploaded cover image -> 2. First uploaded image -> 3. Neutral placeholder
+  const imageUrl = getPropertyCoverImage(property);
 
   const isRent = ENABLE_RENT_LISTINGS && property.listing_type === 'rent';
   const isFeatured = Boolean(property.is_featured);
@@ -118,9 +107,7 @@ export default function PropertyCard({ property, onEnquire, onClick }) {
             objectFit: 'cover',
             transition: 'transform var(--transition-slow)',
           }}
-          onError={(e) => {
-            e.currentTarget.src = FALLBACK_IMAGES[0];
-          }}
+          onError={handlePropertyImageError}
         />
 
         {/* Gradient overlay */}

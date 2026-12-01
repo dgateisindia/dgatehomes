@@ -193,27 +193,50 @@ async function findPublicProperties(filters = {}, pagination = { limit: 12, offs
 
   if (rows.length > 0) {
     const propertyIds = rows.map((r) => r.id);
-    const [bhkRows] = await pool.query(
-      `
-        SELECT
-          id,
-          property_id,
-          bhk_type,
-          bathrooms,
-          min_area,
-          max_area,
-          area_unit,
-          price,
-          max_price,
-          units_available,
-          variant_name,
-          sort_order
-        FROM property_bhk_configurations
-        WHERE property_id IN (?)
-        ORDER BY sort_order ASC, FIELD(bhk_type, '1 RK', '1 BHK', '2 BHK', '2.5 BHK', '3 BHK', '3.5 BHK', '4 BHK', '5+ BHK')
-      `,
-      [propertyIds]
-    );
+    const [bhkResult, imageResult] = await Promise.all([
+      pool.query(
+        `
+          SELECT
+            id,
+            property_id,
+            bhk_type,
+            bathrooms,
+            min_area,
+            max_area,
+            area_unit,
+            price,
+            max_price,
+            units_available,
+            variant_name,
+            sort_order
+          FROM property_bhk_configurations
+          WHERE property_id IN (?)
+          ORDER BY sort_order ASC, FIELD(bhk_type, '1 RK', '1 BHK', '2 BHK', '2.5 BHK', '3 BHK', '3.5 BHK', '4 BHK', '5+ BHK')
+        `,
+        [propertyIds]
+      ),
+      pool.query(
+        `
+          SELECT
+            id,
+            property_id,
+            image_url,
+            sort_order,
+            is_cover,
+            caption,
+            alt_text,
+            width_px,
+            height_px
+          FROM property_images
+          WHERE property_id IN (?)
+          ORDER BY is_cover DESC, sort_order ASC, id ASC
+        `,
+        [propertyIds]
+      ),
+    ]);
+
+    const [bhkRows] = bhkResult;
+    const [imageRows] = imageResult;
 
     const bhkMap = {};
     const configMap = {};
@@ -224,9 +247,30 @@ async function findPublicProperties(filters = {}, pagination = { limit: 12, offs
       configMap[b.property_id].push(b);
     }
 
+    const imageMap = {};
+    for (const img of imageRows) {
+      if (!imageMap[img.property_id]) imageMap[img.property_id] = [];
+      imageMap[img.property_id].push({
+        id: img.id,
+        property_id: img.property_id,
+        image_url: img.image_url,
+        sort_order: Number(img.sort_order),
+        is_cover: Boolean(img.is_cover),
+        caption: img.caption || null,
+        alt_text: img.alt_text || null,
+        width_px: img.width_px != null ? Number(img.width_px) : null,
+        height_px: img.height_px != null ? Number(img.height_px) : null,
+      });
+    }
+
     for (const row of rows) {
       row.bhk_configurations = bhkMap[row.id] || [];
       row.configurations = configMap[row.id] || [];
+      const propImages = imageMap[row.id] || [];
+      row.images = propImages;
+      const coverImg = propImages.find((img) => img.is_cover) || propImages[0] || null;
+      row.cover_image_url = coverImg ? coverImg.image_url : null;
+      row.image_url = row.cover_image_url;
     }
   }
 
@@ -292,6 +336,35 @@ async function getPropertyImages(propertyId) {
     FROM property_images
     WHERE property_id = ?
     ORDER BY is_cover DESC, sort_order ASC, id ASC
+  `;
+
+  const [rows] = await pool.query(query, [propertyId]);
+  return rows;
+}
+
+/**
+ * Retrieves videos for a property ordered by sort_order ASC, id ASC.
+ * @param {number|string} propertyId
+ * @returns {Promise<any[]>}
+ */
+async function getPropertyVideos(propertyId) {
+  const query = `
+    SELECT
+      id,
+      property_id,
+      title,
+      video_url,
+      thumbnail_url,
+      duration_seconds,
+      file_size_bytes,
+      width_px,
+      height_px,
+      format,
+      sort_order,
+      created_at
+    FROM property_videos
+    WHERE property_id = ?
+    ORDER BY sort_order ASC, id ASC
   `;
 
   const [rows] = await pool.query(query, [propertyId]);
@@ -448,6 +521,7 @@ module.exports = {
   countPublicProperties,
   findPublicPropertyBySlug,
   getPropertyImages,
+  getPropertyVideos,
   getPropertyAmenities,
   getPropertyTags,
   getPropertyBhkConfigurations,

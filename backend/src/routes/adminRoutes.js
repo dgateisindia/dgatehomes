@@ -6,6 +6,7 @@ const adminAuthController = require('../controllers/adminAuthController');
 const adminDashboardController = require('../controllers/adminDashboardController');
 const adminPropertyController = require('../controllers/adminPropertyController');
 const adminPropertyImageController = require('../controllers/adminPropertyImageController');
+const adminPropertyVideoController = require('../controllers/adminPropertyVideoController');
 const adminEnquiryController = require('../controllers/adminEnquiryController');
 const adminMasterDataController = require('../controllers/adminMasterDataController');
 const adminSettingsController = require('../controllers/adminSettingsController');
@@ -119,6 +120,47 @@ router.delete(
   requireAuth,
   requireAdmin,
   adminPropertyImageController.deleteImage
+);
+
+/**
+ * Admin Property Video Management Endpoints
+ * Note: /reorder and /sign-upload are mounted before /:videoId to prevent route parameter collision.
+ */
+router.post(
+  '/properties/:propertyId/videos/sign-upload',
+  requireAuth,
+  requireAdmin,
+  adminPropertyVideoController.getVideoUploadSignature
+);
+router.post(
+  '/properties/:propertyId/videos',
+  requireAuth,
+  requireAdmin,
+  adminPropertyVideoController.saveVideo
+);
+router.get(
+  '/properties/:propertyId/videos',
+  requireAuth,
+  requireAdmin,
+  adminPropertyVideoController.listVideos
+);
+router.patch(
+  '/properties/:propertyId/videos/reorder',
+  requireAuth,
+  requireAdmin,
+  adminPropertyVideoController.reorderVideos
+);
+router.patch(
+  '/properties/:propertyId/videos/:videoId',
+  requireAuth,
+  requireAdmin,
+  adminPropertyVideoController.updateVideoTitle
+);
+router.delete(
+  '/properties/:propertyId/videos/:videoId',
+  requireAuth,
+  requireAdmin,
+  adminPropertyVideoController.deleteVideo
 );
 
 /**

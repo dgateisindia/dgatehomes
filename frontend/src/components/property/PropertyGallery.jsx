@@ -1,35 +1,103 @@
-import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, Sparkles, Image as ImageIcon } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Sparkles,
+  Image as ImageIcon,
+  Video as VideoIcon,
+  Play,
+  Clock,
+} from 'lucide-react';
+import { NEUTRAL_PROPERTY_PLACEHOLDER, handlePropertyImageError } from '../../utils/propertyImages';
 
-const FALLBACK_MAIN =
-  'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1200&q=80';
+function formatDuration(seconds) {
+  if (seconds == null || isNaN(seconds)) return null;
+  const total = Math.round(Number(seconds));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+}
 
-export default function PropertyGallery({ images = [], title = 'Luxury Property' }) {
+export default function PropertyGallery({
+  images = [],
+  videos = [],
+  title = 'Luxury Property',
+}) {
   const [activeIndex, setActiveIndex] = useState(0);
 
-  // If no images provided, prepare single fallback image object
-  const galleryImages =
-    images && images.length > 0
-      ? images
+  // Reset to first item (cover image) whenever property images or videos change
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [images, videos]);
+
+  // Sort images strictly: cover first, then sort_order ASC, then id ASC
+  const sortedImages = [...(images || [])]
+    .filter((img) => img && img.image_url && typeof img.image_url === 'string')
+    .sort((a, b) => {
+      const aCover = a.is_cover ? 1 : 0;
+      const bCover = b.is_cover ? 1 : 0;
+      if (aCover !== bCover) return bCover - aCover;
+      const aSort = Number(a.sort_order ?? 0);
+      const bSort = Number(b.sort_order ?? 0);
+      if (aSort !== bSort) return aSort - bSort;
+      return Number(a.id ?? 0) - Number(b.id ?? 0);
+    });
+
+  // Combine sorted images and videos into unified mediaItems
+  const mediaItems = [];
+
+  // Add images
+  sortedImages.forEach((img, idx) => {
+    mediaItems.push({
+      type: 'image',
+      id: img.id || `img-${idx}`,
+      url: img.image_url,
+      thumbnailUrl: img.image_url,
+      caption: img.caption,
+      altText: img.alt_text,
+      isCover: Boolean(img.is_cover),
+    });
+  });
+
+  // Add videos
+  (videos || []).forEach((vid, idx) => {
+    mediaItems.push({
+      type: 'video',
+      id: vid.id || `vid-${idx}`,
+      url: vid.video_url,
+      thumbnailUrl: vid.thumbnail_url || NEUTRAL_PROPERTY_PLACEHOLDER,
+      title: vid.title || `Video Tour #${idx + 1}`,
+      duration: vid.duration_seconds,
+      format: vid.format,
+    });
+  });
+
+  // Neutral placeholder if no valid uploaded media exists
+  const galleryItems =
+    mediaItems.length > 0
+      ? mediaItems
       : [
           {
-            id: 'fallback-1',
-            image_url: FALLBACK_MAIN,
-            caption: 'Main Exterior View',
-            is_cover: 1,
+            type: 'image',
+            id: 'placeholder-1',
+            url: NEUTRAL_PROPERTY_PLACEHOLDER,
+            thumbnailUrl: NEUTRAL_PROPERTY_PLACEHOLDER,
+            caption: title || 'Property Preview',
+            isCover: true,
+            isPlaceholder: true,
           },
         ];
 
-  const currentImage = galleryImages[activeIndex] || galleryImages[0];
+  const currentItem = galleryItems[activeIndex] || galleryItems[0];
 
   const handlePrev = (e) => {
     e.stopPropagation();
-    setActiveIndex((prev) => (prev > 0 ? prev - 1 : galleryImages.length - 1));
+    setActiveIndex((prev) => (prev > 0 ? prev - 1 : galleryItems.length - 1));
   };
 
   const handleNext = (e) => {
     e.stopPropagation();
-    setActiveIndex((prev) => (prev < galleryImages.length - 1 ? prev + 1 : 0));
+    setActiveIndex((prev) => (prev < galleryItems.length - 1 ? prev + 1 : 0));
   };
 
   return (
@@ -43,7 +111,7 @@ export default function PropertyGallery({ images = [], title = 'Luxury Property'
         marginBottom: '2rem',
       }}
     >
-      {/* Large Main Image Display */}
+      {/* Large Main Display (Responsive 16:9 Luxury Viewport) */}
       <div
         style={{
           position: 'relative',
@@ -53,35 +121,58 @@ export default function PropertyGallery({ images = [], title = 'Luxury Property'
           overflow: 'hidden',
         }}
       >
-        <img
-          src={currentImage.image_url}
-          alt={currentImage.caption || currentImage.alt_text || title}
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            transition: 'opacity 0.25s ease-in-out',
-          }}
-          onError={(e) => {
-            e.currentTarget.src = FALLBACK_MAIN;
-          }}
-        />
+        {currentItem.type === 'video' ? (
+          <video
+            key={currentItem.url}
+            controls
+            playsInline
+            preload="none"
+            poster={currentItem.thumbnailUrl}
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'contain',
+              backgroundColor: '#000000',
+            }}
+          >
+            <source src={currentItem.url} type="video/mp4" />
+            Your browser does not support HTML5 video playback.
+          </video>
+        ) : (
+          <img
+            key={currentItem.url}
+            src={currentItem.url}
+            alt={currentItem.caption || currentItem.altText || title}
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              transition: 'opacity 0.25s ease-in-out',
+            }}
+            onError={handlePropertyImageError}
+          />
+        )}
 
-        {/* Gradient shadow for contrast */}
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            background:
-              'linear-gradient(180deg, rgba(0, 0, 0, 0.3) 0%, rgba(0,0,0,0) 30%, rgba(0,0,0,0.4) 100%)',
-            pointerEvents: 'none',
-          }}
-        />
+        {/* Gradient shadow for contrast on image overlays */}
+        {currentItem.type === 'image' && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background:
+                'linear-gradient(180deg, rgba(0, 0, 0, 0.3) 0%, rgba(0,0,0,0) 30%, rgba(0,0,0,0.4) 100%)',
+              pointerEvents: 'none',
+            }}
+          />
+        )}
 
-        {/* Badges on top of Main Image */}
+        {/* Badges on top of Main Display */}
         <div
           style={{
             position: 'absolute',
@@ -90,14 +181,15 @@ export default function PropertyGallery({ images = [], title = 'Luxury Property'
             display: 'flex',
             gap: '0.5rem',
             zIndex: 2,
+            pointerEvents: 'none',
           }}
         >
-          {Boolean(currentImage.is_cover) && (
+          {currentItem.type === 'video' ? (
             <span
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '0.25rem',
+                gap: '0.35rem',
                 backgroundColor: 'var(--color-yellow-primary)',
                 color: 'var(--color-black)',
                 fontWeight: '800',
@@ -107,28 +199,49 @@ export default function PropertyGallery({ images = [], title = 'Luxury Property'
                 boxShadow: 'var(--shadow-sm)',
               }}
             >
-              <Sparkles size={12} /> COVER PHOTO
+              <Play size={12} fill="currentColor" /> {currentItem.title}
             </span>
-          )}
+          ) : (
+            <>
+              {currentItem.isCover && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.25rem',
+                    backgroundColor: 'var(--color-yellow-primary)',
+                    color: 'var(--color-black)',
+                    fontWeight: '800',
+                    fontSize: '0.75rem',
+                    padding: '0.25rem 0.65rem',
+                    borderRadius: 'var(--radius-full)',
+                    boxShadow: 'var(--shadow-sm)',
+                  }}
+                >
+                  <Sparkles size={12} /> COVER PHOTO
+                </span>
+              )}
 
-          {currentImage.caption && (
-            <span
-              style={{
-                backgroundColor: 'rgba(10, 10, 10, 0.75)',
-                backdropFilter: 'blur(4px)',
-                color: 'var(--color-white)',
-                fontWeight: '600',
-                fontSize: '0.75rem',
-                padding: '0.25rem 0.65rem',
-                borderRadius: 'var(--radius-full)',
-              }}
-            >
-              {currentImage.caption}
-            </span>
+              {currentItem.caption && (
+                <span
+                  style={{
+                    backgroundColor: 'rgba(10, 10, 10, 0.75)',
+                    backdropFilter: 'blur(4px)',
+                    color: 'var(--color-white)',
+                    fontWeight: '600',
+                    fontSize: '0.75rem',
+                    padding: '0.25rem 0.65rem',
+                    borderRadius: 'var(--radius-full)',
+                  }}
+                >
+                  {currentItem.caption}
+                </span>
+              )}
+            </>
           )}
         </div>
 
-        {/* Photo Counter Badge */}
+        {/* Media Counter Badge */}
         <div
           style={{
             position: 'absolute',
@@ -145,21 +258,22 @@ export default function PropertyGallery({ images = [], title = 'Luxury Property'
             alignItems: 'center',
             gap: '0.35rem',
             zIndex: 2,
+            pointerEvents: 'none',
           }}
         >
-          <ImageIcon size={14} />
+          {currentItem.type === 'video' ? <VideoIcon size={14} /> : <ImageIcon size={14} />}
           <span>
-            {activeIndex + 1} / {galleryImages.length}
+            {activeIndex + 1} / {galleryItems.length}
           </span>
         </div>
 
-        {/* Previous & Next Arrows (if > 1 image) */}
-        {galleryImages.length > 1 && (
+        {/* Previous & Next Arrows (if > 1 media item) */}
+        {galleryItems.length > 1 && (
           <>
             <button
               type="button"
               onClick={handlePrev}
-              aria-label="Previous photo"
+              aria-label="Previous media"
               style={{
                 position: 'absolute',
                 left: '1rem',
@@ -176,6 +290,8 @@ export default function PropertyGallery({ images = [], title = 'Luxury Property'
                 boxShadow: '0 4px 12px rgba(0, 0, 0, 0.25)',
                 zIndex: 3,
                 transition: 'all 0.15s',
+                cursor: 'pointer',
+                border: 'none',
               }}
               onMouseEnter={(e) => {
                 e.currentTarget.style.backgroundColor = 'var(--color-yellow-primary)';
@@ -192,7 +308,7 @@ export default function PropertyGallery({ images = [], title = 'Luxury Property'
             <button
               type="button"
               onClick={handleNext}
-              aria-label="Next photo"
+              aria-label="Next media"
               style={{
                 position: 'absolute',
                 right: '1rem',
@@ -209,6 +325,8 @@ export default function PropertyGallery({ images = [], title = 'Luxury Property'
                 boxShadow: '0 4px 12px rgba(0, 0, 0, 0.25)',
                 zIndex: 3,
                 transition: 'all 0.15s',
+                cursor: 'pointer',
+                border: 'none',
               }}
               onMouseEnter={(e) => {
                 e.currentTarget.style.backgroundColor = 'var(--color-yellow-primary)';
@@ -226,7 +344,7 @@ export default function PropertyGallery({ images = [], title = 'Luxury Property'
       </div>
 
       {/* Thumbnail Navigation Bar */}
-      {galleryImages.length > 1 && (
+      {galleryItems.length > 1 && (
         <div
           style={{
             display: 'flex',
@@ -237,38 +355,89 @@ export default function PropertyGallery({ images = [], title = 'Luxury Property'
             borderTop: '1px solid var(--color-border)',
           }}
         >
-          {galleryImages.map((img, idx) => {
+          {galleryItems.map((item, idx) => {
             const isSelected = idx === activeIndex;
+            const durationStr = item.type === 'video' ? formatDuration(item.duration) : null;
+
             return (
               <button
-                key={img.id || idx}
+                key={item.id || idx}
                 type="button"
                 onClick={() => setActiveIndex(idx)}
                 style={{
                   position: 'relative',
-                  width: '90px',
-                  height: '62px',
+                  width: '94px',
+                  height: '64px',
                   borderRadius: 'var(--radius-md)',
                   overflow: 'hidden',
                   flexShrink: 0,
                   border: isSelected
                     ? '2.5px solid var(--color-yellow-primary)'
                     : '1px solid var(--color-border)',
-                  opacity: isSelected ? 1 : 0.65,
+                  opacity: isSelected ? 1 : 0.72,
                   transform: isSelected ? 'scale(1.02)' : 'scale(1)',
                   transition: 'all 0.15s',
                   padding: 0,
-                  backgroundColor: '#e5e7eb',
+                  backgroundColor: '#0a0a0a',
+                  cursor: 'pointer',
                 }}
               >
                 <img
-                  src={img.image_url}
-                  alt={img.caption || `Thumbnail ${idx + 1}`}
+                  src={item.thumbnailUrl}
+                  alt={item.caption || item.title || `Media ${idx + 1}`}
                   style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                  onError={(e) => {
-                    e.currentTarget.src = FALLBACK_MAIN;
-                  }}
+                  onError={handlePropertyImageError}
                 />
+
+                {/* Video Play Overlay for Video Thumbnails */}
+                {item.type === 'video' && (
+                  <>
+                    <div
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: 'rgba(0, 0, 0, 0.35)',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: '24px',
+                          height: '24px',
+                          borderRadius: '50%',
+                          backgroundColor: 'var(--color-yellow-primary)',
+                          color: 'var(--color-black)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          boxShadow: '0 2px 4px rgba(0,0,0,0.4)',
+                        }}
+                      >
+                        <Play size={12} fill="currentColor" style={{ marginLeft: '1px' }} />
+                      </div>
+                    </div>
+
+                    {durationStr && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          bottom: '3px',
+                          right: '4px',
+                          backgroundColor: 'rgba(0, 0, 0, 0.8)',
+                          color: '#ffffff',
+                          fontSize: '0.65rem',
+                          fontWeight: '700',
+                          padding: '1px 4px',
+                          borderRadius: '3px',
+                        }}
+                      >
+                        {durationStr}
+                      </div>
+                    )}
+                  </>
+                )}
               </button>
             );
           })}

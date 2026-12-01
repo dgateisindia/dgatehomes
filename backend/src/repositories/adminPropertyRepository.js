@@ -237,6 +237,16 @@ async function findAdminPropertyById(id) {
     [id]
   );
 
+  const videosPromise = pool.query(
+    `
+      SELECT id, property_id, title, video_url, thumbnail_url, duration_seconds, file_size_bytes, width_px, height_px, format, sort_order, created_at, updated_at
+      FROM property_videos
+      WHERE property_id = ?
+      ORDER BY sort_order ASC, id ASC
+    `,
+    [id]
+  );
+
   const projectPromise = property.project_id
     ? pool.query(
         `
@@ -283,10 +293,11 @@ async function findAdminPropertyById(id) {
     [id]
   );
 
-  const [[amenities], [tags], [images], [projectRows], [unitTypeRows], [bhkRows]] = await Promise.all([
+  const [[amenities], [tags], [images], [videos], [projectRows], [unitTypeRows], [bhkRows]] = await Promise.all([
     amenitiesPromise,
     tagsPromise,
     imagesPromise,
+    videosPromise,
     projectPromise,
     unitTypePromise,
     bhkPromise,
@@ -312,6 +323,7 @@ async function findAdminPropertyById(id) {
     tags,
     amenities,
     images,
+    videos,
     configurations: bhkRows,
     bhkConfigurations: property.bhk_configurations,
   };

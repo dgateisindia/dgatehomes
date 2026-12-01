@@ -38,6 +38,7 @@ import { useAmenities } from '../../hooks/useAmenities';
 import { formatPrice, formatPriceRange, formatAreaRange } from '../../utils/formatters';
 import PrimaryButton from '../../components/common/PrimaryButton';
 import PropertyImageManager from '../../components/admin/PropertyImageManager';
+import PropertyVideoManager from '../../components/admin/PropertyVideoManager';
 
 function toDateInputValue(val) {
   if (!val) return '';
@@ -184,6 +185,21 @@ export default function AdminPropertyFormPage() {
                 },
               ],
               bhkConfigurations: ['3 BHK', '4 BHK'],
+              videos: [
+                {
+                  id: 1,
+                  property_id: Number(id) || 78,
+                  video_url: 'https://res.cloudinary.com/demo/video/upload/v1687345678/dgate-homes/properties/78/videos/ira_walkthrough.mp4',
+                  public_id: 'dgate-homes/properties/78/videos/ira_walkthrough',
+                  thumbnail_url: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=800&auto=format&fit=crop&q=80',
+                  title: 'Luxury Residence Walkthrough & Aerial View',
+                  file_size_bytes: 19400000,
+                  duration_seconds: 54,
+                  format: 'mp4',
+                  display_order: 0,
+                  created_at: new Date().toISOString(),
+                },
+              ],
             })
           : Promise.resolve(null),
       ]);
@@ -270,6 +286,7 @@ export default function AdminPropertyFormPage() {
           published_at: p.published_at,
           archived_at: p.archived_at,
           images: propertyBundle.images || [],
+          videos: propertyBundle.videos || [],
           property_type_segment: p.property_type_segment || propertyBundle.propertyType?.segment || '',
           property_type_name: p.property_type_name || propertyBundle.propertyType?.name || p.property_type || '',
           property_type_slug: p.property_type_slug || propertyBundle.propertyType?.slug || '',
@@ -1959,16 +1976,29 @@ export default function AdminPropertyFormPage() {
 
         {/* 8. Property Media & Cloudinary Gallery */}
         {isEditMode ? (
-          <PropertyImageManager
-            propertyId={id}
-            initialImages={propertyMeta.images}
-            onImagesChange={(updatedImages) =>
-              setPropertyMeta((prev) => ({
-                ...prev,
-                images: updatedImages,
-              }))
-            }
-          />
+          <div>
+            <PropertyImageManager
+              propertyId={id}
+              initialImages={propertyMeta.images}
+              onImagesChange={(updatedImages) =>
+                setPropertyMeta((prev) => ({
+                  ...prev,
+                  images: updatedImages,
+                }))
+              }
+            />
+
+            <PropertyVideoManager
+              propertyId={id}
+              initialVideos={propertyMeta.videos}
+              onVideosChange={(updatedVideos) =>
+                setPropertyMeta((prev) => ({
+                  ...prev,
+                  videos: updatedVideos,
+                }))
+              }
+            />
+          </div>
         ) : (
           <div
             style={{

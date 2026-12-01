@@ -475,11 +475,23 @@ async function deleteImageTransaction(propertyId, imageToDelete, adminContext) {
   }
 }
 
+/**
+ * Counts total existing images for a property.
+ */
+async function countImagesByPropertyId(propertyId) {
+  const [rows] = await pool.query(
+    'SELECT COUNT(*) AS total FROM property_images WHERE property_id = ?',
+    [propertyId]
+  );
+  return Number(rows[0]?.total || 0);
+}
+
 module.exports = {
   sanitizeImageRow,
   findActivePropertyById,
   findImagesByPropertyId,
   findImageByIdAndPropertyId,
+  countImagesByPropertyId,
   insertPropertyImagesTransaction,
   setCoverImageTransaction,
   reorderImagesTransaction,
