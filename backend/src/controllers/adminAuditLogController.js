@@ -1,3 +1,4 @@
+const { logFailure } = require('../utils/safeServerLogger');
 const adminAuditLogService = require('../services/adminAuditLogService');
 
 /**
@@ -14,7 +15,14 @@ async function getAuditLogs(req, res) {
       pagination: result.pagination,
     });
   } catch (error) {
-    console.error('[AdminAuditLogController] Failed to fetch audit logs:', error.message);
+    if (error.isOperational === true && error.statusCode === 400) {
+      return res.status(400).json({
+        success: false,
+        message: error.message,
+        request_id: req.id || null
+      });
+    }
+    logFailure('audit_query', error, req, error.statusCode || 500);
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve audit logs.',
@@ -34,7 +42,7 @@ async function getAuditLogFilters(req, res) {
       data: filters,
     });
   } catch (error) {
-    console.error('[AdminAuditLogController] Failed to fetch filter options:', error.message);
+    logFailure('audit_query', error, req, error.statusCode || 500);
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve filter options.',

@@ -1,3 +1,5 @@
+import { usePropertyTypes } from '../../hooks/usePropertyTypes';
+import { findPublicPropertyType } from '../../utils/publicListingPolicy';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Phone, Mail, MapPin, ShieldCheck } from 'lucide-react';
@@ -8,6 +10,15 @@ import { ENABLE_RENT_LISTINGS } from '../../config/listingModes';
 
 export default function Footer() {
   const currentYear = new Date().getFullYear();
+  const { propertyTypes } = usePropertyTypes();
+  const categoryLinks = [
+    ['villa', 'Luxury Villas'],
+    ['apartment', 'Gated Community Apartments'],
+    ['plot', 'Plotted Developments']
+  ].map(([slug, label]) => ({
+    type: findPublicPropertyType(propertyTypes, slug),
+    label
+  })).filter(item => item.type);
 
   return (
     <footer
@@ -85,36 +96,18 @@ export default function Footer() {
                   </Link>
                 </li>
               )}
-              <li>
-                <Link
-                  to="/properties?property_type_id=2"
-                  style={{ color: '#9ca3af', transition: 'color var(--transition-fast)' }}
-                  onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--color-brand-yellow)')}
-                  onMouseLeave={(e) => (e.currentTarget.style.color = '#9ca3af')}
-                >
-                  Luxury Villas
-                </Link>
-              </li>
-              <li>
-                <Link
-                  to="/properties?property_type_id=1"
-                  style={{ color: '#9ca3af', transition: 'color var(--transition-fast)' }}
-                  onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--color-brand-yellow)')}
-                  onMouseLeave={(e) => (e.currentTarget.style.color = '#9ca3af')}
-                >
-                  Gated Community Apartments
-                </Link>
-              </li>
-              <li>
-                <Link
-                  to="/properties?property_type_id=5"
-                  style={{ color: '#9ca3af', transition: 'color var(--transition-fast)' }}
-                  onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--color-brand-yellow)')}
-                  onMouseLeave={(e) => (e.currentTarget.style.color = '#9ca3af')}
-                >
-                  Plotted Developments
-                </Link>
-              </li>
+              {categoryLinks.map(({ type, label }) => (
+                <li key={type.id}>
+                  <Link
+                    to={"/properties?property_type_id=" + encodeURIComponent(String(type.id))}
+                    style={{ color: "#9ca3af", transition: "color var(--transition-fast)" }}
+                    onMouseEnter={(e) => (e.currentTarget.style.color = "var(--color-brand-yellow)")}
+                    onMouseLeave={(e) => (e.currentTarget.style.color = "#9ca3af")}
+                  >
+                    {label}
+                  </Link>
+                </li>
+              ))}
             </ul>
           </div>
 

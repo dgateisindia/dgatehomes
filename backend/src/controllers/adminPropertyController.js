@@ -1,3 +1,4 @@
+const { readMutationKey } = require('../utils/adminMutationRequest');
 const adminPropertyService = require('../services/adminPropertyService');
 
 /**
@@ -6,6 +7,7 @@ const adminPropertyService = require('../services/adminPropertyService');
 function buildAdminContext(req) {
   return {
     clerkUserId: req.admin.clerkUserId,
+    idempotencyKey: readMutationKey(req),
     ipAddress: req.ip ? String(req.ip).slice(0, 45) : null,
     userAgent:
       req.headers && req.headers['user-agent']

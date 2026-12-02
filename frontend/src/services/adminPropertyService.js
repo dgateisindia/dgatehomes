@@ -1,4 +1,8 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+import { prepareImageUploadMutation } from '../utils/adminMutationKeys.js';
+import { requireSavedMedia } from '../utils/mediaValidation.js';
+import { captureSessionRecovery } from '../utils/adminSessionRecovery.js';
+import { fetchWithApiTimeout } from './apiTransport.js';
+import { API_BASE_URL } from '../config/api.js';
 
 /**
  * Helper to execute authenticated admin API requests.
@@ -8,7 +12,7 @@ async function adminRequest(endpoint, token, options = {}) {
     throw new Error('Authentication token is required.');
   }
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+  const response = await fetchWithApiTimeout(`${API_BASE_URL}${endpoint}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -76,10 +80,10 @@ export async function updateAdminProperty(token, id, payload) {
 /**
  * PATCH /api/admin/properties/:id/status
  */
-export async function updateAdminPropertyStatus(token, id, status, reason = null) {
+export async function updateAdminPropertyStatus(token, id, status, reason = null, rowVersion) {
   return adminRequest(`/admin/properties/${id}/status`, token, {
     method: 'PATCH',
-    body: JSON.stringify({ status, reason }),
+    body: JSON.stringify({ status, reason, row_version: rowVersion }),
   });
 }
 
@@ -87,66 +91,186 @@ export async function updateAdminPropertyStatus(token, id, status, reason = null
  * GET /api/admin/tags
  */
 export async function getAdminTags(token) {
-  const res = await adminRequest('/admin/tags', token, { method: 'GET' });
-  return res.data || [];
+  const res = await adminRequest('/admin/tags?is_active=true', token, { method: 'GET' });
+  if (!Array.isArray(res.data)) throw new Error('Invalid tags selector response.');
+  return res.data;
 }
 
 /**
  * GET /api/admin/projects
  */
 export async function getAdminProjects(token) {
-  const res = await adminRequest('/admin/projects', token, { method: 'GET' });
-  return res.data || [];
+  const res = await adminRequest('/admin/projects?selector=true', token, { method: 'GET' });
+  if (!Array.isArray(res.data)) throw new Error('Invalid projects selector response.');
+  return res.data;
 }
 
 /**
  * POST /api/admin/properties/:propertyId/images
  * Multipart form upload for one or more property images with real-time XHR progress.
  */
-export function uploadPropertyImages(token, propertyId, formData, onProgress) {
+export async function uploadPropertyImages(
+  token,
+  propertyId,
+  formData,
+  onProgress
+) {
   if (!token) {
-    return Promise.reject(new Error('Authentication token is required.'));
+    throw new Error('Authentication token is required.');
   }
 
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${API_BASE_URL}/admin/properties/${propertyId}/images`);
-    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+  const url =
+    API_BASE_URL +
+    '/admin/properties/' +
+    encodeURIComponent(String(propertyId)) +
+    '/images';
 
-    if (xhr.upload && typeof onProgress === 'function') {
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable) {
-          const percent = Math.round((e.loaded / e.total) * 100);
-          onProgress(percent);
-        }
-      };
+  const headers = {
+    Authorization: 'Bearer ' + token
+  };
+
+  const notifySessionRecovery = captureSessionRecovery(
+    url,
+    headers
+  );
+
+  const mutation = await prepareImageUploadMutation(
+    url,
+    headers,
+    formData,
+    API_BASE_URL
+  );
+
+  try {
+    if (!mutation.isCurrent()) {
+      throw new Error('Administrator session changed.');
     }
 
-    xhr.onload = () => {
-      let data = {};
-      try {
-        data = JSON.parse(xhr.responseText);
-      } catch {
-        data = {};
+    return await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+
+      xhr.open('POST', url);
+      xhr.timeout = 180000;
+
+      xhr.setRequestHeader(
+        'Authorization',
+        mutation.headers.get('Authorization')
+      );
+
+      xhr.setRequestHeader(
+        'Idempotency-Key',
+        mutation.headers.get('Idempotency-Key')
+      );
+
+      if (xhr.upload && typeof onProgress === 'function') {
+        xhr.upload.onprogress = event => {
+          if (
+            mutation.isCurrent() &&
+            event.lengthComputable &&
+            event.total > 0
+          ) {
+            const percent = Math.min(
+              100,
+              Math.round((event.loaded / event.total) * 100)
+            );
+
+            onProgress(percent);
+          }
+        };
       }
 
-      if (xhr.status >= 200 && xhr.status < 300) {
-        resolve(data);
-      } else {
-        const error = new Error(data.message || `Image upload failed with status ${xhr.status}`);
-        error.status = xhr.status;
-        error.success = false;
+      xhr.onload = () => {
+        try {
+          let data;
+
+          try {
+            data = JSON.parse(xhr.responseText);
+          } catch {
+            data = null;
+          }
+
+          if (xhr.status < 200 || xhr.status >= 300) {
+            notifySessionRecovery(xhr.status);
+
+            const error = new Error(
+              data?.message ||
+              'Image upload failed with status ' + xhr.status
+            );
+
+            error.status = xhr.status;
+            error.success = false;
+
+            reject(error);
+            return;
+          }
+
+          if (!mutation.isCurrent()) {
+            throw new Error(
+              'Administrator session changed. Refresh the media list.'
+            );
+          }
+
+          // A successful status alone does not confirm persistence.
+          const images = requireSavedMedia(data, 'images');
+
+          if (!Array.isArray(images) || images.length === 0) {
+            throw new Error(
+              'Image upload completion could not be confirmed.'
+            );
+          }
+
+          mutation.confirm();
+
+          resolve(data);
+
+        } catch (error) {
+          reject(error);
+        }
+      };
+
+      xhr.onerror = () => {
+        reject(new Error(
+          'Network error during image upload. Retry the same batch or refresh the media list.'
+        ));
+      };
+
+      xhr.ontimeout = () => {
+        const error = new Error(
+          'Image upload timed out. Refresh the media list before retrying.'
+        );
+
+        error.name = 'TimeoutError';
+        error.code = 'API_TIMEOUT';
+
         reject(error);
+      };
+
+      xhr.onabort = () => {
+        const error = new Error(
+          'Image upload was cancelled.'
+        );
+
+        error.name = 'AbortError';
+        error.code = 'API_CANCELLED';
+
+        reject(error);
+      };
+
+      if (!mutation.isCurrent()) {
+        reject(new Error('Administrator session changed.'));
+        return;
       }
-    };
 
-    xhr.onerror = () => {
-      reject(new Error('Network error during image upload. Check internet connection and server status.'));
-    };
+      // Browser generates the multipart content-type boundary.
+      xhr.send(mutation.formData);
+    });
 
-    xhr.send(formData);
-  });
+  } finally {
+    // Uncertain failures retain the stored mutation key.
+    mutation.release();
+  }
 }
+
 
 /**
  * PATCH /api/admin/properties/:propertyId/images/:imageId

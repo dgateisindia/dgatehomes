@@ -20,7 +20,7 @@ async function getAuditLogs(filters = {}) {
   const params = [];
 
   if (filters.clerkUserId && String(filters.clerkUserId).trim()) {
-    whereClauses.push('l.clerk_user_id = ?');
+    whereClauses.push('BINARY l.clerk_user_id = BINARY ?');
     params.push(String(filters.clerkUserId).trim());
   }
 
@@ -36,12 +36,12 @@ async function getAuditLogs(filters = {}) {
 
   if (filters.entityId !== undefined && filters.entityId !== null && String(filters.entityId).trim() !== '') {
     whereClauses.push('l.entity_id = ?');
-    params.push(Number(filters.entityId));
+    params.push(String(filters.entityId));
   }
 
   if (filters.requestId && String(filters.requestId).trim()) {
-    whereClauses.push('l.request_id LIKE ?');
-    params.push(`%${String(filters.requestId).trim()}%`);
+    whereClauses.push('LOCATE(BINARY ?, BINARY l.request_id) > 0');
+    params.push(filters.requestId);
   }
 
   if (filters.startDate && String(filters.startDate).trim()) {
@@ -50,8 +50,8 @@ async function getAuditLogs(filters = {}) {
   }
 
   if (filters.endDate && String(filters.endDate).trim()) {
-    whereClauses.push('l.created_at <= ?');
-    params.push(`${String(filters.endDate).trim()} 23:59:59`);
+    whereClauses.push('l.created_at < DATE_ADD(?, INTERVAL 1 DAY)');
+    params.push(filters.endDate);
   }
 
   const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
@@ -89,7 +89,7 @@ async function getAuditLogs(filters = {}) {
       ap.display_name AS admin_display_name,
       ap.role AS admin_role
     FROM admin_activity_logs l
-    LEFT JOIN admin_profiles ap ON l.clerk_user_id = ap.clerk_user_id
+    LEFT JOIN admin_profiles ap ON BINARY l.clerk_user_id = BINARY ap.clerk_user_id
     ${whereSql}
     ORDER BY l.created_at DESC, l.id DESC
     LIMIT ? OFFSET ?

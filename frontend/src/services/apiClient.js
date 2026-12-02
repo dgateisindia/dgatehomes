@@ -1,13 +1,10 @@
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || (
-  typeof window !== 'undefined' && window.location.hostname.includes('dgatehomes.com')
-    ? 'https://api.dgatehomes.com/api'
-    : 'http://localhost:5000/api'
-);
+import { fetchWithApiTimeout } from './apiTransport.js';
+import { API_BASE_URL as BASE_URL } from '../config/api.js';
 
 /**
  * Custom API client handling requests, query serialization, and standardized errors.
  */
-export async function apiClient(endpoint, { method = 'GET', data, params, headers = {} } = {}) {
+export async function apiClient(endpoint, { method = 'GET', data, params, headers = {}, signal } = {}) {
   let url = `${BASE_URL.replace(/\/$/, '')}/${endpoint.replace(/^\//, '')}`;
 
   if (params && Object.keys(params).length > 0) {
@@ -25,6 +22,7 @@ export async function apiClient(endpoint, { method = 'GET', data, params, header
 
   const options = {
     method,
+    signal,
     headers: {
       'Content-Type': 'application/json',
       ...headers,
@@ -36,7 +34,7 @@ export async function apiClient(endpoint, { method = 'GET', data, params, header
   }
 
   try {
-    const response = await fetch(url, options);
+    const response = await fetchWithApiTimeout(url, options);
     const result = await response.json().catch(() => null);
 
     if (!response.ok) {

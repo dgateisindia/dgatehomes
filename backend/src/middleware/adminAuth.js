@@ -1,136 +1,236 @@
+
 const { getAuth } = require('@clerk/express');
 const adminAuthService = require('../services/adminAuthService');
 const { logSecurityEvent } = require('../utils/securityLogger');
 
-/**
- * Reusable middleware to verify Clerk authentication and active admin authorization.
- *
- * Flow:
- * 1. Read verified Clerk auth state via getAuth(req).
- * 2. If no valid Clerk session/token -> return 401 unauthenticated.
- * 3. Extract Clerk user ID.
- * 4. Query MySQL admin_profiles for this clerk_user_id.
- * 5. Verify account is active (is_active = 1).
- * 6. If not active or profile missing -> return 403 forbidden.
- * 7. Attach sanitized admin profile to req.admin.
- *
- * Never logs authorization headers, secrets, or tokens.
- */
-async function requireAuth(req, res, next) {
-  try {
-    let clerkUserId = null;
+const ADMIN_ROLES = new Set([
+  'admin',
+  'super_admin'
+]);
 
-    if (req.auth && typeof req.auth === 'function') {
-      try {
-        const auth = getAuth(req);
-        clerkUserId = auth?.userId;
-      } catch (authError) {
-        console.error('[Admin Auth] Clerk token verification error:', authError.message);
-        return res.status(401).json({
-          success: false,
-          message: 'Authentication required. Invalid or unverified credentials.',
-        });
-      }
-    } else if (req.auth && typeof req.auth === 'object') {
-      clerkUserId = req.auth.userId || null;
-    } else {
-      // Attempt getAuth(req) directly if req.auth is branded differently
-      try {
-        const auth = getAuth(req);
-        clerkUserId = auth?.userId;
-      } catch (e) {
-        clerkUserId = null;
-      }
-    }
-
-    // 1. Check if user is authenticated with Clerk
-    if (!clerkUserId) {
-      return res.status(401).json({
-        success: false,
-        message: 'Authentication required. Please sign in to access this resource.',
-      });
-    }
-
-    // 2. Query MySQL admin_profiles for authorization
-    const authResult = await adminAuthService.authorizeAdminUser(clerkUserId);
-
-    if (!authResult.authorized) {
-      logSecurityEvent({
-        clerkUserId,
-        eventType: 'UNAUTHORIZED_ADMIN_LOGIN_ATTEMPT',
-        severity: 'warning',
-        requestId: req.headers['x-request-id'] || null,
-        ipAddress: req.ip || req.connection?.remoteAddress,
-        userAgent: req.headers['user-agent'],
-        metadata: { path: req.originalUrl, method: req.method },
-      }).catch(() => {});
-
-      return res.status(403).json({
-        success: false,
-        message: 'Access denied. Active administrator privileges required.',
-      });
-    }
-
-    // 3. Attach safe admin data to request
-    req.admin = authResult.admin;
-    return next();
-  } catch (error) {
-    console.error('[Admin Auth] Authorization processing error:', error.message);
-    return res.status(500).json({
-      success: false,
-      message: 'An unexpected server error occurred during authentication.',
-    });
-  }
+function validUserId(value) {
+  return (
+    typeof value === 'string' &&
+    value.length <= 255 &&
+    /^user_[A-Za-z0-9]+$/.test(value)
+  );
 }
 
-/**
- * Reusable middleware to verify that authenticated user has at least 'admin' or 'super_admin' role.
- */
-function requireAdmin(req, res, next) {
-  if (!req.admin) {
-    return res.status(401).json({
-      success: false,
-      message: 'Authentication required. Please sign in to access this resource.',
+function validSessionId(value) {
+  return (
+    typeof value === 'string' &&
+    value.length <= 255 &&
+    /^sess_[A-Za-z0-9]+$/.test(value)
+  );
+}
+
+function safeRequestId(req) {
+  const value = req.id;
+
+  return (
+    typeof value === 'string' &&
+    /^[A-Za-z0-9_-]{1,100}$/.test(value)
+  ) ? value : null;
+}
+
+function securityEvent(req, eventType, clerkUserId, reason) {
+  const event = {
+    clerkUserId: validUserId(clerkUserId)
+      ? clerkUserId
+      : null,
+
+    eventType,
+    severity: 'warning',
+
+    requestId: safeRequestId(req),
+
+    ipAddress: req.ip ||
+      req.socket?.remoteAddress ||
+      null,
+
+    userAgent: String(
+      req.headers?.['user-agent'] || ''
+    ).slice(0, 500),
+
+    metadata: {
+      path: String(
+        req.originalUrl || req.path || '/'
+      ).split('?')[0].slice(0, 250),
+
+      method: String(
+        req.method || ''
+      ).slice(0, 12),
+
+      reason
+    }
+  };
+
+  Promise.resolve()
+    .then(() => logSecurityEvent(event))
+    .then(result => {
+      if (result == null) {
+        console.error(
+          '[Security] Security event persistence failed.',
+          eventType
+        );
+      }
+    })
+    .catch(() => {
+      console.error(
+        '[Security] Security event logging unavailable.',
+        eventType
+      );
     });
+}
+
+function respond(res, status, code, message) {
+  return res.status(status).json({
+    success: false,
+    code,
+    message
+  });
+}
+
+function unauthorized(res) {
+  return respond(
+    res,
+    401,
+    'AUTHENTICATION_REQUIRED',
+    'Authentication required. Please sign in.'
+  );
+}
+
+async function requireAuth(req, res, next) {
+  let auth;
+
+  try {
+    auth = getAuth(req, {
+      acceptsToken: 'session_token',
+      treatPendingAsSignedOut: true
+    });
+  } catch {
+    securityEvent(
+      req,
+      'INVALID_ADMIN_SESSION',
+      null,
+      'SESSION_VERIFICATION_FAILED'
+    );
+
+    return unauthorized(res);
   }
 
-  const role = req.admin.role;
-  if (role !== 'admin' && role !== 'super_admin') {
-    return res.status(403).json({
-      success: false,
-      message: 'Access denied. Administrator privileges required.',
-    });
+  if (
+    auth?.isAuthenticated !== true ||
+    !validUserId(auth.userId) ||
+    !validSessionId(auth.sessionId)
+  ) {
+    securityEvent(
+      req,
+      'ADMIN_AUTHENTICATION_REQUIRED',
+      null,
+      'MISSING_OR_INVALID_SESSION'
+    );
+
+    return unauthorized(res);
+  }
+
+  const clerkUserId = auth.userId;
+
+  let result;
+
+  try {
+    result = await adminAuthService.authorizeAdminUser(
+      clerkUserId
+    );
+  } catch {
+    console.error(
+      '[Admin Auth] Administrator authorization unavailable.'
+    );
+
+    securityEvent(
+      req,
+      'ADMIN_AUTHORIZATION_UNAVAILABLE',
+      clerkUserId,
+      'AUTHORIZATION_DEPENDENCY_FAILURE'
+    );
+
+    return respond(
+      res,
+      503,
+      'AUTHORIZATION_UNAVAILABLE',
+      'Administrator authorization is temporarily unavailable. Please retry.'
+    );
+  }
+
+  if (
+    !result?.authorized ||
+    !result.admin ||
+    result.admin.clerkUserId !== clerkUserId ||
+    !ADMIN_ROLES.has(result.admin.role)
+  ) {
+    securityEvent(
+      req,
+      'UNAUTHORIZED_ADMIN_LOGIN_ATTEMPT',
+      clerkUserId,
+      'ADMIN_ACCESS_DENIED'
+    );
+
+    return respond(
+      res,
+      403,
+      'ADMIN_ACCESS_DENIED',
+      'Access denied. Active administrator privileges required.'
+    );
+  }
+
+  req.admin = result.admin;
+
+  return next();
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.admin) {
+    return unauthorized(res);
+  }
+
+  if (!ADMIN_ROLES.has(req.admin.role)) {
+    securityEvent(
+      req,
+      'UNAUTHORIZED_ADMIN_ROLE_ATTEMPT',
+      req.admin.clerkUserId,
+      'ADMIN_ROLE_REQUIRED'
+    );
+
+    return respond(
+      res,
+      403,
+      'ADMIN_ROLE_REQUIRED',
+      'Administrator privileges required.'
+    );
   }
 
   return next();
 }
 
-/**
- * Reusable middleware to verify that authenticated user has 'super_admin' role.
- */
 function requireSuperAdmin(req, res, next) {
   if (!req.admin) {
-    return res.status(401).json({
-      success: false,
-      message: 'Authentication required. Please sign in to access this resource.',
-    });
+    return unauthorized(res);
   }
 
   if (req.admin.role !== 'super_admin') {
-    logSecurityEvent({
-      clerkUserId: req.admin.clerk_user_id,
-      eventType: 'UNAUTHORIZED_SUPER_ADMIN_ACCESS_ATTEMPT',
-      severity: 'warning',
-      requestId: req.headers['x-request-id'] || null,
-      ipAddress: req.ip || req.connection?.remoteAddress,
-      userAgent: req.headers['user-agent'],
-      metadata: { path: req.originalUrl, method: req.method, role: req.admin.role },
-    }).catch(() => {});
+    securityEvent(
+      req,
+      'UNAUTHORIZED_SUPER_ADMIN_ACCESS_ATTEMPT',
+      req.admin.clerkUserId,
+      'SUPER_ADMIN_ROLE_REQUIRED'
+    );
 
-    return res.status(403).json({
-      success: false,
-      message: 'Access denied. Super administrator privileges required.',
-    });
+    return respond(
+      res,
+      403,
+      'SUPER_ADMIN_ROLE_REQUIRED',
+      'Super administrator privileges required.'
+    );
   }
 
   return next();
@@ -139,5 +239,5 @@ function requireSuperAdmin(req, res, next) {
 module.exports = {
   requireAuth,
   requireAdmin,
-  requireSuperAdmin,
+  requireSuperAdmin
 };

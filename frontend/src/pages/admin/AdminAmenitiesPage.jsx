@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
+import MasterPagination, { validateMasterPage } from '../../components/admin/MasterPagination';
+import React, {useState, useEffect, useCallback, useMemo, useRef} from 'react';
 import { useAuth } from '@clerk/clerk-react';
 import {
   Sparkles,
@@ -32,6 +34,7 @@ const CATEGORY_SUGGESTIONS = [
 
 export default function AdminAmenitiesPage() {
   const { getToken } = useAuth();
+  const guardAdminMutation = useAdminMutationGuard();
 
   const [amenities, setAmenities] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -39,6 +42,9 @@ export default function AdminAmenitiesPage() {
   const [successBanner, setSuccessBanner] = useState(null);
 
   // Filters
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState(null);
+  const requestSequence = useRef(0);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -62,6 +68,8 @@ export default function AdminAmenitiesPage() {
   const [toggling, setToggling] = useState(false);
 
   const fetchAmenities = useCallback(async () => {
+    const requestId = ++requestSequence.current;
+
     setLoading(true);
     setError(null);
 
@@ -70,29 +78,52 @@ export default function AdminAmenitiesPage() {
       if (!token) throw new Error('Authentication token required.');
 
       const res = await getAdminAmenities(token, {
+        page,
+        limit: 25,
         search,
         category: categoryFilter,
         is_active: statusFilter,
       });
-      setAmenities(res.data || []);
+      const result = validateMasterPage(res, page);
+
+      if (requestId !== requestSequence.current) return;
+
+      if (result.data.length === 0 && page > 1) {
+        setPage(page - 1);
+        return;
+      }
+
+      setAmenities(result.data);
+      setPagination(result.pagination);
     } catch (err) {
+      if (requestId !== requestSequence.current) return;
+
+      setAmenities([]);
+      setPagination(null);
       console.error('[AdminAmenitiesPage] Load error:', err);
       setError(err.message || 'Failed to load amenities.');
     } finally {
-      setLoading(false);
+      if (requestId === requestSequence.current) {
+        setLoading(false);
+      }
     }
-  }, [getToken, search, categoryFilter, statusFilter]);
+  }, [getToken, search, categoryFilter, statusFilter, page]);
 
   useEffect(() => {
     fetchAmenities();
+
+    return () => {
+      requestSequence.current++;
+    };
   }, [fetchAmenities]);
 
   // Unique categories for filter dropdown
   const availableCategories = useMemo(() => {
     const set = new Set(CATEGORY_SUGGESTIONS);
+    if (categoryFilter) set.add(categoryFilter);
     amenities.forEach((a) => a.category && set.add(a.category));
     return Array.from(set).sort();
-  }, [amenities]);
+  }, [amenities, categoryFilter]);
 
   const handleOpenAdd = () => {
     setEditingItem(null);
@@ -122,7 +153,7 @@ export default function AdminAmenitiesPage() {
     setModalOpen(true);
   };
 
-  const handleFormSubmit = async (e) => {
+  const handleFormSubmit = guardAdminMutation(async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
       setFormError('Amenity name is required.');
@@ -148,9 +179,9 @@ export default function AdminAmenitiesPage() {
     } finally {
       setSubmitting(false);
     }
-  };
+  });
 
-  const handleExecuteToggleStatus = async () => {
+  const handleExecuteToggleStatus = guardAdminMutation(async () => {
     if (!confirmToggleItem) return;
     setToggling(true);
     setError(null);
@@ -169,7 +200,7 @@ export default function AdminAmenitiesPage() {
     } finally {
       setToggling(false);
     }
-  };
+  });
 
   return (
     <div style={{ padding: '1.75rem 2rem', maxWidth: '1440px', margin: '0 auto' }}>
@@ -293,7 +324,11 @@ export default function AdminAmenitiesPage() {
             type="text"
             placeholder="Search amenity name or slug..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              requestSequence.current++;
+              setPage(1);
+              setSearch(e.target.value);
+            }}
             style={{
               width: '100%',
               padding: '0.55rem 0.75rem 0.55rem 2rem',
@@ -308,7 +343,11 @@ export default function AdminAmenitiesPage() {
         <div>
           <select
             value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
+            onChange={(e) => {
+              requestSequence.current++;
+              setPage(1);
+              setCategoryFilter(e.target.value);
+            }}
             style={{
               width: '100%',
               padding: '0.55rem 0.75rem',
@@ -331,7 +370,11 @@ export default function AdminAmenitiesPage() {
         <div>
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              requestSequence.current++;
+              setPage(1);
+              setStatusFilter(e.target.value);
+            }}
             style={{
               width: '100%',
               padding: '0.55rem 0.75rem',
@@ -352,6 +395,7 @@ export default function AdminAmenitiesPage() {
           <button
             type="button"
             onClick={() => {
+              setPage(1);
               setSearch('');
               setCategoryFilter('');
               setStatusFilter('');
@@ -527,6 +571,13 @@ export default function AdminAmenitiesPage() {
               )}
             </tbody>
           </table>
+          <MasterPagination
+            page={page}
+            pagination={pagination}
+            loading={loading}
+            error={error}
+            onPageChange={setPage}
+          />
         </div>
       </div>
 

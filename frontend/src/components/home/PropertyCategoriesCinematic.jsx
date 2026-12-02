@@ -49,7 +49,7 @@ function getCategoryDescription(pt) {
 
 export default function PropertyCategoriesCinematic({ onSelectCategory }) {
   const navigate = useNavigate();
-  const { propertyTypes, loading } = usePropertyTypes();
+  const { propertyTypes, loading, error } = usePropertyTypes();
   const sectionRef = useRef(null);
   const gridRef = useRef(null);
 
@@ -179,6 +179,14 @@ export default function PropertyCategoriesCinematic({ onSelectCategory }) {
               />
             ))}
           </div>
+        )}
+
+        {!loading && propertyTypes.length === 0 && (
+          <p role={error ? "alert" : "status"} style={{ textAlign: "center" }}>
+            {error
+              ? "Property categories are currently unavailable. Please try again."
+              : "No property categories are currently available."}
+          </p>
         )}
 
         {/* Categories Grid with Staggered Scale/Fade Reveal */}

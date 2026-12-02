@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
+import MasterPagination, { validateMasterPage } from '../../components/admin/MasterPagination';
+import React, {useState, useEffect, useCallback, useRef} from 'react';
 import { useAuth } from '@clerk/clerk-react';
 import {
   FolderTree,
@@ -27,6 +29,7 @@ const SEGMENTS = [
 
 export default function AdminPropertyTypesPage() {
   const { getToken } = useAuth();
+  const guardAdminMutation = useAdminMutationGuard();
 
   const [types, setTypes] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -34,6 +37,9 @@ export default function AdminPropertyTypesPage() {
   const [successBanner, setSuccessBanner] = useState(null);
 
   // Filters
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState(null);
+  const requestSequence = useRef(0);
   const [search, setSearch] = useState('');
   const [segmentFilter, setSegmentFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -56,6 +62,8 @@ export default function AdminPropertyTypesPage() {
   const [toggling, setToggling] = useState(false);
 
   const fetchPropertyTypes = useCallback(async () => {
+    const requestId = ++requestSequence.current;
+
     setLoading(true);
     setError(null);
 
@@ -64,21 +72,43 @@ export default function AdminPropertyTypesPage() {
       if (!token) throw new Error('Authentication token required.');
 
       const res = await getAdminPropertyTypes(token, {
+        page,
+        limit: 25,
         search,
         segment: segmentFilter,
         is_active: statusFilter,
       });
-      setTypes(res.data || []);
+      const result = validateMasterPage(res, page);
+
+      if (requestId !== requestSequence.current) return;
+
+      if (result.data.length === 0 && page > 1) {
+        setPage(page - 1);
+        return;
+      }
+
+      setTypes(result.data);
+      setPagination(result.pagination);
     } catch (err) {
+      if (requestId !== requestSequence.current) return;
+
+      setTypes([]);
+      setPagination(null);
       console.error('[AdminPropertyTypesPage] Load error:', err);
       setError(err.message || 'Failed to load property types.');
     } finally {
-      setLoading(false);
+      if (requestId === requestSequence.current) {
+        setLoading(false);
+      }
     }
-  }, [getToken, search, segmentFilter, statusFilter]);
+  }, [getToken, search, segmentFilter, statusFilter, page]);
 
   useEffect(() => {
     fetchPropertyTypes();
+
+    return () => {
+      requestSequence.current++;
+    };
   }, [fetchPropertyTypes]);
 
   const handleOpenAdd = () => {
@@ -107,7 +137,7 @@ export default function AdminPropertyTypesPage() {
     setModalOpen(true);
   };
 
-  const handleFormSubmit = async (e) => {
+  const handleFormSubmit = guardAdminMutation(async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
       setFormError('Property type name is required.');
@@ -133,9 +163,9 @@ export default function AdminPropertyTypesPage() {
     } finally {
       setSubmitting(false);
     }
-  };
+  });
 
-  const handleExecuteToggleStatus = async () => {
+  const handleExecuteToggleStatus = guardAdminMutation(async () => {
     if (!confirmToggleItem) return;
     setToggling(true);
     setError(null);
@@ -154,7 +184,7 @@ export default function AdminPropertyTypesPage() {
     } finally {
       setToggling(false);
     }
-  };
+  });
 
   return (
     <div style={{ padding: '1.75rem 2rem', maxWidth: '1440px', margin: '0 auto' }}>
@@ -278,7 +308,11 @@ export default function AdminPropertyTypesPage() {
             type="text"
             placeholder="Search type name or slug..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              requestSequence.current++;
+              setPage(1);
+              setSearch(e.target.value);
+            }}
             style={{
               width: '100%',
               padding: '0.55rem 0.75rem 0.55rem 2rem',
@@ -293,7 +327,11 @@ export default function AdminPropertyTypesPage() {
         <div>
           <select
             value={segmentFilter}
-            onChange={(e) => setSegmentFilter(e.target.value)}
+            onChange={(e) => {
+              requestSequence.current++;
+              setPage(1);
+              setSegmentFilter(e.target.value);
+            }}
             style={{
               width: '100%',
               padding: '0.55rem 0.75rem',
@@ -316,7 +354,11 @@ export default function AdminPropertyTypesPage() {
         <div>
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              requestSequence.current++;
+              setPage(1);
+              setStatusFilter(e.target.value);
+            }}
             style={{
               width: '100%',
               padding: '0.55rem 0.75rem',
@@ -337,6 +379,7 @@ export default function AdminPropertyTypesPage() {
           <button
             type="button"
             onClick={() => {
+              setPage(1);
               setSearch('');
               setSegmentFilter('');
               setStatusFilter('');
@@ -502,6 +545,13 @@ export default function AdminPropertyTypesPage() {
               )}
             </tbody>
           </table>
+          <MasterPagination
+            page={page}
+            pagination={pagination}
+            loading={loading}
+            error={error}
+            onPageChange={setPage}
+          />
         </div>
       </div>
 

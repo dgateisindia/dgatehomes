@@ -1,3 +1,4 @@
+const { logFailure } = require('../utils/safeServerLogger');
 const adminSecurityEventService = require('../services/adminSecurityEventService');
 
 /**
@@ -14,7 +15,14 @@ async function getSecurityEvents(req, res) {
       pagination: result.pagination,
     });
   } catch (error) {
-    console.error('[AdminSecurityEventController] Failed to fetch security events:', error.message);
+    if (error.isOperational === true && error.statusCode === 400) {
+      return res.status(400).json({
+        success: false,
+        message: error.message,
+        request_id: req.id || null
+      });
+    }
+    logFailure('security_query', error, req, error.statusCode || 500);
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve security events.',
@@ -34,7 +42,7 @@ async function getSecurityEventFilters(req, res) {
       data: filters,
     });
   } catch (error) {
-    console.error('[AdminSecurityEventController] Failed to fetch filter options:', error.message);
+    logFailure('security_query', error, req, error.statusCode || 500);
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve security filter options.',

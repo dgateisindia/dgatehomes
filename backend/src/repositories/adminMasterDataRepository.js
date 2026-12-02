@@ -1,4 +1,11 @@
-const { pool } = require('../config/db');
+const { claimMutation, completeMutation } = require('../utils/adminMutationIdempotency');
+const { getAuditRequestId } = require('../utils/requestAuditContext');
+const masterPaging = require('../utils/masterPagination');
+const masterRelationship = require('../utils/masterRelationshipValidator');
+const { pool: masterPool } = require('../config/db');
+const AppError = require('../utils/appError');
+
+function createMasterRepository(pool, transactional = false) {
 
 /**
  * Logs an administrative action into admin_activity_logs.
@@ -13,10 +20,16 @@ async function logMasterDataActivity({
   ipAddress = null,
   userAgent = null,
 }) {
-  try {
-    await pool.query(
+  if (!transactional) {
+    throw new AppError(
+      'Master audit requires an active transaction.',
+      500
+    );
+  }
+  await pool.query(
       `
         INSERT INTO admin_activity_logs (
+          request_id,
           clerk_user_id,
           action,
           entity_type,
@@ -25,9 +38,10 @@ async function logMasterDataActivity({
           new_values,
           ip_address,
           user_agent
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
       [
+        getAuditRequestId(),
         clerkUserId,
         action,
         entityType,
@@ -38,9 +52,7 @@ async function logMasterDataActivity({
         userAgent ? String(userAgent).slice(0, 500) : null,
       ]
     );
-  } catch (err) {
-    console.error('[AdminMasterDataRepo] Failed to write audit log:', err.message);
-  }
+
 }
 
 /* ==========================================================================
@@ -79,11 +91,14 @@ async function findAmenities(filters = {}) {
       created_at
     FROM amenities
     ${whereClause}
-    ORDER BY category ASC, sort_order ASC, name ASC
+    ORDER BY category ASC, sort_order ASC, name ASC, id ASC
   `;
 
-  const [rows] = await pool.query(sql, params);
-  return rows.map((r) => ({
+  const { rows, pagination } =
+    await masterPaging.queryMasterPage(
+      pool, sql, params, filters
+    );
+  const records = rows.map((r) => ({
     id: r.id,
     name: r.name,
     slug: r.slug,
@@ -93,10 +108,11 @@ async function findAmenities(filters = {}) {
     sort_order: Number(r.sort_order),
     created_at: r.created_at,
   }));
+  return masterPaging.formatMasterPage(records, pagination);
 }
 
 async function findAmenityById(id) {
-  const [rows] = await pool.query('SELECT * FROM amenities WHERE id = ? LIMIT 1', [id]);
+  const [rows] = await pool.query('SELECT * FROM amenities WHERE id = ? LIMIT 1' + (transactional ? ' FOR UPDATE' : ''), [id]);
   if (!rows[0]) return null;
   const r = rows[0];
   return {
@@ -214,11 +230,14 @@ async function findPropertyTypes(filters = {}) {
       updated_at
     FROM property_types
     ${whereClause}
-    ORDER BY sort_order ASC, name ASC
+    ORDER BY sort_order ASC, name ASC, id ASC
   `;
 
-  const [rows] = await pool.query(sql, params);
-  return rows.map((r) => ({
+  const { rows, pagination } =
+    await masterPaging.queryMasterPage(
+      pool, sql, params, filters
+    );
+  const records = rows.map((r) => ({
     id: r.id,
     name: r.name,
     slug: r.slug,
@@ -228,10 +247,11 @@ async function findPropertyTypes(filters = {}) {
     created_at: r.created_at,
     updated_at: r.updated_at,
   }));
+  return masterPaging.formatMasterPage(records, pagination);
 }
 
 async function findPropertyTypeById(id) {
-  const [rows] = await pool.query('SELECT * FROM property_types WHERE id = ? LIMIT 1', [id]);
+  const [rows] = await pool.query('SELECT * FROM property_types WHERE id = ? LIMIT 1' + (transactional ? ' FOR UPDATE' : ''), [id]);
   if (!rows[0]) return null;
   const r = rows[0];
   return {
@@ -289,6 +309,10 @@ async function insertPropertyType(data) {
 }
 
 async function updatePropertyType(id, data) {
+  await masterRelationship.protectLinkedPropertyType(
+    pool, id, data
+  );
+
   await pool.query(
     `
       UPDATE property_types
@@ -347,11 +371,14 @@ async function findTags(filters = {}) {
       updated_at
     FROM property_tags
     ${whereClause}
-    ORDER BY sort_order ASC, name ASC
+    ORDER BY sort_order ASC, name ASC, id ASC
   `;
 
-  const [rows] = await pool.query(sql, params);
-  return rows.map((r) => ({
+  const { rows, pagination } =
+    await masterPaging.queryMasterPage(
+      pool, sql, params, filters
+    );
+  const records = rows.map((r) => ({
     id: r.id,
     name: r.name,
     slug: r.slug,
@@ -360,10 +387,11 @@ async function findTags(filters = {}) {
     created_at: r.created_at,
     updated_at: r.updated_at,
   }));
+  return masterPaging.formatMasterPage(records, pagination);
 }
 
 async function findTagById(id) {
-  const [rows] = await pool.query('SELECT * FROM property_tags WHERE id = ? LIMIT 1', [id]);
+  const [rows] = await pool.query('SELECT * FROM property_tags WHERE id = ? LIMIT 1' + (transactional ? ' FOR UPDATE' : ''), [id]);
   if (!rows[0]) return null;
   const r = rows[0];
   return {
@@ -477,8 +505,11 @@ async function findProjects(filters = {}) {
     ORDER BY p.created_at DESC, p.id DESC
   `;
 
-  const [rows] = await pool.query(sql, params);
-  return rows.map((r) => ({
+  const { rows, pagination } =
+    await masterPaging.queryMasterPage(
+      pool, sql, params, filters
+    );
+  const records = rows.map((r) => ({
     id: r.id,
     name: r.name,
     description: r.description || null,
@@ -492,9 +523,18 @@ async function findProjects(filters = {}) {
     created_at: r.created_at,
     updated_at: r.updated_at,
   }));
+  return masterPaging.formatMasterPage(records, pagination);
 }
 
 async function findProjectById(id) {
+  if (transactional) {
+    const [locked] = await pool.query(
+      'SELECT id FROM projects WHERE id = ? FOR UPDATE',
+      [id]
+    );
+
+    if (!locked.length) return null;
+  }
   const projectSql = `
     SELECT
       p.id,
@@ -677,7 +717,7 @@ async function findUnitTypesByProjectId(projectId) {
 
 async function findUnitTypeByIdAndProjectId(unitTypeId, projectId) {
   const [rows] = await pool.query(
-    'SELECT * FROM project_unit_types WHERE id = ? AND project_id = ? LIMIT 1',
+    'SELECT * FROM project_unit_types WHERE id = ? AND project_id = ? LIMIT 1' + (transactional ? ' FOR UPDATE' : ''),
     [unitTypeId, projectId]
   );
   if (!rows[0]) return null;
@@ -700,6 +740,10 @@ async function findUnitTypeByIdAndProjectId(unitTypeId, projectId) {
 }
 
 async function insertUnitType(data) {
+  await masterRelationship.protectUnitIdentity(
+    pool, data.project_id, data.name
+  );
+
   const [result] = await pool.query(
     `
       INSERT INTO project_unit_types (
@@ -732,6 +776,10 @@ async function insertUnitType(data) {
 }
 
 async function updateUnitType(unitTypeId, projectId, data) {
+  await masterRelationship.protectUnitIdentity(
+    pool, projectId, data.name, unitTypeId
+  );
+
   await pool.query(
     `
       UPDATE project_unit_types
@@ -764,7 +812,7 @@ async function updateUnitType(unitTypeId, projectId, data) {
   return findUnitTypeByIdAndProjectId(unitTypeId, projectId);
 }
 
-module.exports = {
+return {
   logMasterDataActivity,
   // Amenities
   findAmenities,
@@ -799,4 +847,94 @@ module.exports = {
   findUnitTypeByIdAndProjectId,
   insertUnitType,
   updateUnitType,
+};
+
+
+}
+
+const readRepository = createMasterRepository(masterPool);
+
+async function withMasterTransaction(work, mutation = null) {
+  const connection = await masterPool.getConnection();
+
+  let started = false;
+
+  try {
+    await connection.beginTransaction();
+    started = true;
+
+    const transactionRepository =
+      createMasterRepository(connection, true);
+
+    let result;
+
+    if (mutation) {
+      const claim = await claimMutation(
+        connection,
+        mutation.identity
+      );
+
+      if (claim.replayed) {
+        if (claim.receipt.entityType !== mutation.entityType) {
+          throw new Error("Unexpected master mutation receipt.");
+        }
+
+        result = await mutation.readReceipt(
+          transactionRepository,
+          claim.receipt
+        );
+      } else {
+        result = await work(transactionRepository);
+
+        if (!result || result.id == null) {
+          throw new Error("Master mutation result has no identity.");
+        }
+
+        await completeMutation(
+          connection,
+          mutation.identity,
+          {
+            entityId: result.id,
+            entityType: mutation.entityType
+          }
+        );
+      }
+    } else {
+      result = await work(transactionRepository);
+    }
+
+    await connection.commit();
+    started = false;
+
+    return result;
+
+  } catch (error) {
+    if (started) {
+      try {
+        await connection.rollback();
+      } catch (rollbackError) {
+        connection.destroy();
+        console.error(
+          '[MasterData] Rollback failed; connection discarded'
+        );
+      }
+    }
+
+    if (error.code === 'ER_DUP_ENTRY') {
+      throw new AppError(
+        'A record with this name or identifier already exists.',
+        409
+      );
+    }
+
+    throw error;
+
+  } finally {
+    connection.release();
+  }
+}
+
+module.exports = {
+  ...readRepository,
+  withMasterTransaction
 };

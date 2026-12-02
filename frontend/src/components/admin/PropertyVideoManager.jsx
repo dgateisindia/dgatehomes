@@ -1,3 +1,7 @@
+import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
+import { createVideoRetryScope, createVideoUploadRetry } from '../../utils/videoUploadRetry.js';
+import { captureMutationSession } from '../../utils/adminSessionRecovery.js';
+import { validateMediaFile, requireSavedMedia, validateSignedVideo } from '../../utils/mediaValidation';
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@clerk/clerk-react';
 import {
@@ -50,7 +54,21 @@ export default function PropertyVideoManager({
   onVideosChange,
 }) {
   const { getToken } = useAuth();
+  const guardAdminMutation = useAdminMutationGuard();
   const fileInputRef = useRef(null);
+  const uploadLockRef = useRef(false);
+  const activePropertyRef = useRef(propertyId);
+  const mountedRef = useRef(true);
+
+  activePropertyRef.current = propertyId;
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [videos, setVideos] = useState(initialVideos || []);
   const [isDragging, setIsDragging] = useState(false);
@@ -97,6 +115,16 @@ export default function PropertyVideoManager({
 
       xhr.open('POST', url, true);
 
+      xhr.timeout = 180000;
+
+      xhr.ontimeout = () => {
+        reject(new Error('Video upload timed out. Check saved videos before retrying.'));
+      };
+
+      xhr.onabort = () => {
+        reject(new Error('Video upload interrupted.'));
+      };
+
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) {
           const percent = Math.round((e.loaded / e.total) * 100);
@@ -108,6 +136,15 @@ export default function PropertyVideoManager({
         if (xhr.status >= 200 && xhr.status < 300) {
           try {
             const res = JSON.parse(xhr.responseText);
+            if (
+              !res ||
+              res.public_id !== formData.get('public_id') ||
+              res.resource_type !== 'video'
+            ) {
+              reject(new Error('Unexpected Cloudinary video identity.'));
+              return;
+            }
+
             resolve(res);
           } catch (err) {
             reject(new Error('Invalid JSON response from Cloudinary'));
@@ -131,14 +168,127 @@ export default function PropertyVideoManager({
       formData.append('api_key', signParams.apiKey);
       formData.append('timestamp', signParams.timestamp);
       formData.append('signature', signParams.signature);
-      formData.append('folder', signParams.folder);
+      formData.append('public_id', signParams.publicId);
+      formData.append('overwrite', 'false');
 
       xhr.send(formData);
     });
   };
 
+  const createRetryLifecycle = async token => {
+    const session = captureMutationSession({
+      Authorization: 'Bearer ' + token
+    });
+
+    const operationPropertyId = propertyId;
+
+    if (!session) {
+      throw new Error('An authorized administrator session is required.');
+    }
+
+    const scope = await createVideoRetryScope(
+      session,
+      operationPropertyId
+    );
+
+    return createVideoUploadRetry({
+      storage: globalThis.sessionStorage,
+      scope,
+
+      isCurrent: () =>
+        session.isCurrent() &&
+        mountedRef.current &&
+        String(activePropertyRef.current) ===
+          String(operationPropertyId),
+
+      reserve: () =>
+        getSignedVideoUploadParams(
+          token,
+          operationPropertyId
+        ),
+
+      validateReservation: (file, response) => {
+        if (
+          response?.success !== true ||
+          !response?.data?.uploadToken ||
+          !response?.data?.publicId
+        ) {
+          throw new Error('Video upload authorization failed.');
+        }
+
+        validateSignedVideo(file, response.data);
+
+        return response.data;
+      },
+
+      upload: uploadVideoDirectToCloudinary,
+
+      attach: pending =>
+        savePropertyVideoMetadata(
+          token,
+          operationPropertyId,
+          pending
+        ),
+
+      validateReceipt: response =>
+        requireSavedMedia(response, 'videos')
+    });
+  };
+
+  const handleRetryPendingVideoAttachment = guardAdminMutation(async () => {
+    if (
+      uploadLockRef.current ||
+      isUploading ||
+      reordering ||
+      savingTitle ||
+      deletingId !== null
+    ) {
+      return;
+    }
+
+    uploadLockRef.current = true;
+
+    setIsUploading(true);
+    setCurrentUploadingFile('Retrying database attachment...');
+    setUploadProgress(100);
+    setError(null);
+    setSuccessMessage(null);
+
+    try {
+      const token = await getToken();
+      const retry = await createRetryLifecycle(token);
+
+      const updatedVideos = await retry.retryAttachment();
+
+      if (mountedRef.current) {
+        syncVideos(
+          updatedVideos,
+          'Pending video attachment recovered successfully.'
+        );
+      }
+
+    } catch (error) {
+      if (mountedRef.current) {
+        setError(
+          error.message ||
+          'Pending attachment could not be recovered.'
+        );
+      }
+
+    } finally {
+      uploadLockRef.current = false;
+
+      if (mountedRef.current) {
+        setIsUploading(false);
+        setUploadProgress(0);
+        setCurrentUploadingFile(null);
+      }
+    }
+  });
+
   // Process incoming files from file picker or drag-drop
-  const handleSelectFiles = async (fileList) => {
+  const handleSelectFiles = guardAdminMutation(async (fileList) => {
+    if (uploadLockRef.current || isUploading || reordering || savingTitle || deletingId !== null) return;
     setError(null);
     setSuccessMessage(null);
 
@@ -152,70 +302,64 @@ export default function PropertyVideoManager({
       return;
     }
 
-    // Validate files
-    for (const file of incoming) {
-      const ext = '.' + file.name.split('.').pop().toLowerCase();
-      const mime = (file.type || '').toLowerCase();
-
-      const isValidMime = ALLOWED_VIDEO_TYPES.includes(mime);
-      const isValidExt = ALLOWED_EXTENSIONS.includes(ext);
-
-      if (!isValidMime && !isValidExt) {
-        setError(`File "${file.name}" is not a supported video format. Allowed: MP4, MOV, WebM.`);
-        return;
+    try {
+      incoming.forEach(file => {
+        validateMediaFile(file, 'video', MAX_VIDEO_SIZE_BYTES);
+      });
+    } catch (err) {
+      setError(err.message);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
       }
-
-      if (file.size > MAX_VIDEO_SIZE_BYTES) {
-        setError(
-          `File "${file.name}" exceeds the 50 MB limit (${(file.size / (1024 * 1024)).toFixed(1)} MB).`
-        );
-        return;
-      }
+      return;
     }
 
     // Begin sequential upload
+    uploadLockRef.current = true;
     setIsUploading(true);
     let currentVideos = [...videos];
+    let completedUploads = 0;
 
     try {
       const token = await getToken();
+      const retry = await createRetryLifecycle(token);
+
+      if (retry.hasPending()) {
+        throw new Error(
+          'An earlier video attachment is pending. Use Retry Pending Video Attachment first.'
+        );
+      }
 
       for (let i = 0; i < incoming.length; i++) {
         const file = incoming[i];
         setCurrentUploadingFile(file.name);
         setUploadProgress(0);
 
-        // 1. Get signed params from backend
-        const signRes = await getSignedVideoUploadParams(token, propertyId);
-        if (!signRes || !signRes.data) {
-          throw new Error('Failed to obtain video upload authorization');
-        }
-
-        // 2. Direct upload to Cloudinary with real-time progress
-        const cloudinaryAsset = await uploadVideoDirectToCloudinary(
+        currentVideos = await retry.start(
           file,
-          signRes.data,
-          (percent) => setUploadProgress(percent)
+          percent => setUploadProgress(percent)
         );
 
-        // 3. Persist metadata in MySQL
-        const cleanTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
-        const saveRes = await savePropertyVideoMetadata(token, propertyId, {
-          public_id: cloudinaryAsset.public_id,
-          title: cleanTitle,
-        });
-
-        if (saveRes && saveRes.data) {
-          currentVideos = saveRes.data;
-          setVideos(currentVideos);
-        }
+        completedUploads += 1;
+        syncVideos(currentVideos);
       }
 
       syncVideos(currentVideos, `Successfully uploaded ${incoming.length} video(s).`);
     } catch (err) {
-      console.error('Video upload error:', err);
-      setError(err.message || 'Failed to upload video.');
+      setSuccessMessage(null);
+
+      const detail =
+        (err.message || 'Failed to upload video.') +
+        ' If an earlier upload is pending, retry its attachment before uploading again.';
+
+      setError(
+        completedUploads > 0
+          ? completedUploads + ' of ' + incoming.length +
+            ' videos confirmed saved. Remaining upload failed: ' + detail
+          : detail
+      );
     } finally {
+      uploadLockRef.current = false;
       setIsUploading(false);
       setUploadProgress(0);
       setCurrentUploadingFile(null);
@@ -223,10 +367,11 @@ export default function PropertyVideoManager({
         fileInputRef.current.value = '';
       }
     }
-  };
+  });
 
   // Reorder videos (Move Left or Right)
-  const handleMove = async (index, direction) => {
+  const handleMove = guardAdminMutation(async (index, direction) => {
+    if (isUploading || reordering || savingTitle || deletingId !== null) return;
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= videos.length) return;
 
@@ -248,9 +393,7 @@ export default function PropertyVideoManager({
     try {
       const token = await getToken();
       const res = await reorderPropertyVideos(token, propertyId, orderPayload);
-      if (res && res.data) {
-        syncVideos(res.data);
-      }
+      syncVideos(requireSavedMedia(res, 'videos'));
     } catch (err) {
       console.error('Reorder error:', err);
       setError(err.message || 'Failed to reorder videos.');
@@ -258,10 +401,11 @@ export default function PropertyVideoManager({
     } finally {
       setReordering(false);
     }
-  };
+  });
 
   // Save edited title
-  const handleSaveTitle = async (videoId) => {
+  const handleSaveTitle = guardAdminMutation(async (videoId) => {
+    if (isUploading || reordering || savingTitle || deletingId !== null) return;
     setError(null);
     setSuccessMessage(null);
     setSavingTitle(true);
@@ -269,9 +413,7 @@ export default function PropertyVideoManager({
     try {
       const token = await getToken();
       const res = await updatePropertyVideoTitle(token, propertyId, videoId, editingTitle);
-      if (res && res.data) {
-        syncVideos(res.data, 'Video title updated successfully.');
-      }
+      syncVideos(requireSavedMedia(res, 'videos'), 'Video title updated successfully.');
       setEditingVideoId(null);
       setEditingTitle('');
     } catch (err) {
@@ -280,10 +422,11 @@ export default function PropertyVideoManager({
     } finally {
       setSavingTitle(false);
     }
-  };
+  });
 
   // Delete video
-  const handleDeleteVideo = async (videoId) => {
+  const handleDeleteVideo = guardAdminMutation(async (videoId) => {
+    if (isUploading || reordering || savingTitle || deletingId !== null) return;
     setError(null);
     setSuccessMessage(null);
     setDeletingId(videoId);
@@ -291,9 +434,7 @@ export default function PropertyVideoManager({
     try {
       const token = await getToken();
       const res = await deletePropertyVideo(token, propertyId, videoId);
-      if (res && res.data) {
-        syncVideos(res.data, 'Video removed successfully.');
-      }
+      syncVideos(requireSavedMedia(res, 'videos'), 'Video removed from the property. Asset cleanup is scheduled.');
       setConfirmDeleteId(null);
     } catch (err) {
       console.error('Delete video error:', err);
@@ -301,7 +442,7 @@ export default function PropertyVideoManager({
     } finally {
       setDeletingId(null);
     }
-  };
+  });
 
   return (
     <div
@@ -425,6 +566,45 @@ export default function PropertyVideoManager({
           >
             <X size={16} />
           </button>
+        </div>
+      )}
+
+      {!isUploading && (
+        <div style={{ marginBottom: '1rem' }}>
+          <button
+            type="button"
+            disabled={
+              reordering ||
+              savingTitle ||
+              deletingId !== null
+            }
+            onClick={handleRetryPendingVideoAttachment}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              padding: '0.65rem 0.9rem',
+              border: '1px solid #cbd5e1',
+              borderRadius: '8px',
+              background: '#f8fafc',
+              color: '#334155',
+              fontSize: '0.82rem',
+              fontWeight: 600,
+              cursor: 'pointer'
+            }}
+          >
+            <RefreshCw size={15} />
+            Retry Pending Video Attachment
+          </button>
+
+          <p style={{
+            color: '#64748b',
+            fontSize: '0.78rem',
+            marginTop: '0.4rem'
+          }}>
+            Recover an interrupted video attachment without uploading
+            the video again.
+          </p>
         </div>
       )}
 

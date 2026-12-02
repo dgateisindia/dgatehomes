@@ -15,7 +15,7 @@ const HERO_IMAGE =
 
 export default function HeroCinematic({ onSearch }) {
   const navigate = useNavigate();
-  const { propertyTypes, loading: propertyTypesLoading } = usePropertyTypes();
+  const { propertyTypes, loading: propertyTypesLoading, error: propertyTypesError } = usePropertyTypes();
 
   // Search form states (Sale only as requested)
   const [location, setLocation] = useState('');
@@ -372,12 +372,12 @@ export default function HeroCinematic({ onSearch }) {
                         id="cinematic-property-type"
                         value={propertyTypeId}
                         onChange={(e) => setPropertyTypeId(e.target.value)}
-                        disabled={propertyTypesLoading}
+                        disabled={propertyTypesLoading || Boolean(propertyTypesError)}
                         className="cinematic-search-input"
                         style={{ cursor: propertyTypesLoading ? 'not-allowed' : 'pointer' }}
                       >
                         <option value="">
-                          {propertyTypesLoading ? 'Loading Categories...' : 'All Property Types'}
+                          {propertyTypesLoading ? 'Loading Property Types...' : propertyTypesError ? 'Categories Unavailable' : 'All Property Types'}
                         </option>
                         {propertyTypes.map((pt) => (
                           <option key={pt.id} value={String(pt.id)}>

@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
+import MasterPagination, { validateMasterPage } from '../../components/admin/MasterPagination';
+import React, {useState, useEffect, useCallback, useRef} from 'react';
 import { useAuth } from '@clerk/clerk-react';
 import {
   Tag as TagIcon,
@@ -20,6 +22,7 @@ import {
 
 export default function AdminTagsPage() {
   const { getToken } = useAuth();
+  const guardAdminMutation = useAdminMutationGuard();
 
   const [tags, setTags] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -27,6 +30,9 @@ export default function AdminTagsPage() {
   const [successBanner, setSuccessBanner] = useState(null);
 
   // Filters
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState(null);
+  const requestSequence = useRef(0);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
 
@@ -47,6 +53,8 @@ export default function AdminTagsPage() {
   const [toggling, setToggling] = useState(false);
 
   const fetchTags = useCallback(async () => {
+    const requestId = ++requestSequence.current;
+
     setLoading(true);
     setError(null);
 
@@ -55,20 +63,42 @@ export default function AdminTagsPage() {
       if (!token) throw new Error('Authentication token required.');
 
       const res = await getAdminTags(token, {
+        page,
+        limit: 25,
         search,
         is_active: statusFilter,
       });
-      setTags(res.data || []);
+      const result = validateMasterPage(res, page);
+
+      if (requestId !== requestSequence.current) return;
+
+      if (result.data.length === 0 && page > 1) {
+        setPage(page - 1);
+        return;
+      }
+
+      setTags(result.data);
+      setPagination(result.pagination);
     } catch (err) {
+      if (requestId !== requestSequence.current) return;
+
+      setTags([]);
+      setPagination(null);
       console.error('[AdminTagsPage] Load error:', err);
       setError(err.message || 'Failed to load property tags.');
     } finally {
-      setLoading(false);
+      if (requestId === requestSequence.current) {
+        setLoading(false);
+      }
     }
-  }, [getToken, search, statusFilter]);
+  }, [getToken, search, statusFilter, page]);
 
   useEffect(() => {
     fetchTags();
+
+    return () => {
+      requestSequence.current++;
+    };
   }, [fetchTags]);
 
   const handleOpenAdd = () => {
@@ -95,7 +125,7 @@ export default function AdminTagsPage() {
     setModalOpen(true);
   };
 
-  const handleFormSubmit = async (e) => {
+  const handleFormSubmit = guardAdminMutation(async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
       setFormError('Tag name is required.');
@@ -121,9 +151,9 @@ export default function AdminTagsPage() {
     } finally {
       setSubmitting(false);
     }
-  };
+  });
 
-  const handleExecuteToggleStatus = async () => {
+  const handleExecuteToggleStatus = guardAdminMutation(async () => {
     if (!confirmToggleItem) return;
     setToggling(true);
     setError(null);
@@ -142,7 +172,7 @@ export default function AdminTagsPage() {
     } finally {
       setToggling(false);
     }
-  };
+  });
 
   return (
     <div style={{ padding: '1.75rem 2rem', maxWidth: '1440px', margin: '0 auto' }}>
@@ -266,7 +296,11 @@ export default function AdminTagsPage() {
             type="text"
             placeholder="Search tag name or slug..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              requestSequence.current++;
+              setPage(1);
+              setSearch(e.target.value);
+            }}
             style={{
               width: '100%',
               padding: '0.55rem 0.75rem 0.55rem 2rem',
@@ -281,7 +315,11 @@ export default function AdminTagsPage() {
         <div>
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              requestSequence.current++;
+              setPage(1);
+              setStatusFilter(e.target.value);
+            }}
             style={{
               width: '100%',
               padding: '0.55rem 0.75rem',
@@ -302,6 +340,7 @@ export default function AdminTagsPage() {
           <button
             type="button"
             onClick={() => {
+              setPage(1);
               setSearch('');
               setStatusFilter('');
             }}
@@ -442,6 +481,13 @@ export default function AdminTagsPage() {
               )}
             </tbody>
           </table>
+          <MasterPagination
+            page={page}
+            pagination={pagination}
+            loading={loading}
+            error={error}
+            onPageChange={setPage}
+          />
         </div>
       </div>
 

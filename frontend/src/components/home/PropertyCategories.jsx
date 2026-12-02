@@ -55,7 +55,7 @@ function getCategoryDescription(pt) {
 
 export default function PropertyCategories({ onSelectCategory }) {
   const navigate = useNavigate();
-  const { propertyTypes, loading } = usePropertyTypes();
+  const { propertyTypes, loading, error } = usePropertyTypes();
 
   const handleCardClick = (e, pt) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -141,10 +141,10 @@ export default function PropertyCategories({ onSelectCategory }) {
               <AlertCircle size={28} />
             </div>
             <h3 style={{ fontSize: '1.25rem', fontWeight: '800', marginBottom: '0.5rem' }}>
-              No Property Categories Found
+              {error ? 'Unable to Load Categories' : 'No Property Categories Found'}
             </h3>
             <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.92rem', marginBottom: '1.5rem', lineHeight: 1.5 }}>
-              Categories are currently being updated in our central real-estate catalog.
+              {error ? 'Please try again later.' : 'No active property categories are currently available.'}
             </p>
             <PrimaryButton variant="primary" icon={RefreshCw} onClick={() => window.location.reload()}>
               Reload Categories

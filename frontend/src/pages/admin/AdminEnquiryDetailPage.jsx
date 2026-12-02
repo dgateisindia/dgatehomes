@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
 import {
@@ -71,6 +71,7 @@ function toDatetimeLocal(val) {
 
 export default function AdminEnquiryDetailPage() {
   const { id } = useParams();
+  const mutationLock = useRef(false);
   const { getToken } = useAuth();
 
   const [data, setData] = useState(null);
@@ -91,6 +92,12 @@ export default function AdminEnquiryDetailPage() {
   const [submittingFollowUp, setSubmittingFollowUp] = useState(false);
   const [submittingNote, setSubmittingNote] = useState(false);
 
+  const workflowBusy =
+    submittingStatus ||
+    submittingAssign ||
+    submittingFollowUp ||
+    submittingNote;
+
   const loadEnquiry = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -101,7 +108,7 @@ export default function AdminEnquiryDetailPage() {
 
       const [enquiryBundle, adminsList] = await Promise.all([
         getAdminEnquiryById(token, id),
-        getActiveAdmins(token).catch(() => []),
+        getActiveAdmins(token),
       ]);
 
       setData(enquiryBundle);
@@ -139,6 +146,8 @@ export default function AdminEnquiryDetailPage() {
     const finalStatus = targetStatus || statusForm.status;
     if (!finalStatus) return;
 
+    if (mutationLock.current || loading) return;
+    mutationLock.current = true;
     setSubmittingStatus(true);
     setError(null);
     setSuccessBanner(null);
@@ -151,11 +160,22 @@ export default function AdminEnquiryDetailPage() {
       });
 
       setData(updated.data);
-      setStatusForm((prev) => ({ ...prev, status: finalStatus, note: '' }));
+      setStatusForm({
+        status: updated.data.enquiry.status,
+        note: ''
+      });
+
+      setFollowUpForm({
+        next_follow_up_at: toDatetimeLocal(
+          updated.data.enquiry.next_follow_up_at
+        ),
+        note: ''
+      });
       setSuccessBanner(`Enquiry status updated to ${finalStatus.toUpperCase()}.`);
     } catch (err) {
       setError(err.message || 'Failed to update enquiry status.');
     } finally {
+      mutationLock.current = false;
       setSubmittingStatus(false);
     }
   };
@@ -164,6 +184,8 @@ export default function AdminEnquiryDetailPage() {
     e.preventDefault();
     if (!assignForm.assigned_to_clerk_user_id) return;
 
+    if (mutationLock.current || loading) return;
+    mutationLock.current = true;
     setSubmittingAssign(true);
     setError(null);
     setSuccessBanner(null);
@@ -181,14 +203,22 @@ export default function AdminEnquiryDetailPage() {
     } catch (err) {
       setError(err.message || 'Failed to assign enquiry.');
     } finally {
+      mutationLock.current = false;
       setSubmittingAssign(false);
     }
   };
 
   const handleScheduleFollowUp = async (e) => {
     e.preventDefault();
+    if (data?.enquiry?.status === 'closed') {
+      setError('Reopen this enquiry before scheduling a follow-up.');
+      return;
+    }
+
     if (!followUpForm.next_follow_up_at) return;
 
+    if (mutationLock.current || loading) return;
+    mutationLock.current = true;
     setSubmittingFollowUp(true);
     setError(null);
     setSuccessBanner(null);
@@ -196,16 +226,22 @@ export default function AdminEnquiryDetailPage() {
     try {
       const token = await getToken();
       const updated = await addAdminEnquiryFollowUp(token, id, {
-        next_follow_up_at: followUpForm.next_follow_up_at,
+        next_follow_up_at: new Date(followUpForm.next_follow_up_at).toISOString(),
         note: followUpForm.note.trim() || undefined,
       });
 
       setData(updated.data);
-      setFollowUpForm((prev) => ({ ...prev, note: '' }));
+      setFollowUpForm({
+        next_follow_up_at: toDatetimeLocal(
+          updated.data.enquiry.next_follow_up_at
+        ),
+        note: ''
+      });
       setSuccessBanner('Next follow-up successfully scheduled.');
     } catch (err) {
       setError(err.message || 'Failed to schedule follow-up.');
     } finally {
+      mutationLock.current = false;
       setSubmittingFollowUp(false);
     }
   };
@@ -214,6 +250,8 @@ export default function AdminEnquiryDetailPage() {
     e.preventDefault();
     if (!noteContent.trim()) return;
 
+    if (mutationLock.current || loading) return;
+    mutationLock.current = true;
     setSubmittingNote(true);
     setError(null);
     setSuccessBanner(null);
@@ -230,6 +268,7 @@ export default function AdminEnquiryDetailPage() {
     } catch (err) {
       setError(err.message || 'Failed to add note.');
     } finally {
+      mutationLock.current = false;
       setSubmittingNote(false);
     }
   };
@@ -411,7 +450,7 @@ export default function AdminEnquiryDetailPage() {
           {enquiry.status !== 'closed' ? (
             <button
               type="button"
-              disabled={submittingStatus}
+              disabled={workflowBusy}
               onClick={() => handleUpdateStatus('closed')}
               style={{
                 display: 'inline-flex',
@@ -433,7 +472,7 @@ export default function AdminEnquiryDetailPage() {
           ) : (
             <button
               type="button"
-              disabled={submittingStatus}
+              disabled={workflowBusy}
               onClick={() => handleUpdateStatus('in_progress')}
               style={{
                 display: 'inline-flex',
@@ -792,7 +831,7 @@ export default function AdminEnquiryDetailPage() {
 
               <button
                 type="button"
-                disabled={submittingStatus || statusForm.status === enquiry.status}
+                disabled={workflowBusy || statusForm.status === enquiry.status}
                 onClick={() => handleUpdateStatus()}
                 style={{
                   padding: '0.6rem 1rem',
@@ -887,7 +926,7 @@ export default function AdminEnquiryDetailPage() {
 
               <button
                 type="submit"
-                disabled={submittingAssign || !assignForm.assigned_to_clerk_user_id}
+                disabled={workflowBusy || !assignForm.assigned_to_clerk_user_id}
                 style={{
                   padding: '0.6rem 1rem',
                   borderRadius: '6px',
@@ -981,7 +1020,7 @@ export default function AdminEnquiryDetailPage() {
 
               <button
                 type="submit"
-                disabled={submittingFollowUp || !followUpForm.next_follow_up_at}
+                disabled={workflowBusy || enquiry.status === 'closed' || !followUpForm.next_follow_up_at}
                 style={{
                   padding: '0.6rem 1rem',
                   borderRadius: '6px',
@@ -1031,7 +1070,7 @@ export default function AdminEnquiryDetailPage() {
 
               <button
                 type="submit"
-                disabled={submittingNote || !noteContent.trim()}
+                disabled={workflowBusy || !noteContent.trim()}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',

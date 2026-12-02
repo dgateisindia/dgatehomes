@@ -1,4 +1,6 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+import { requireCollection } from '../utils/frontendReadContracts.js';
+import { fetchWithApiTimeout } from './apiTransport.js';
+import { API_BASE_URL } from '../config/api.js';
 
 /**
  * Helper to execute authenticated admin API requests.
@@ -8,7 +10,7 @@ async function adminRequest(endpoint, token, options = {}) {
     throw new Error('Authentication token is required.');
   }
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+  const response = await fetchWithApiTimeout(`${API_BASE_URL}${endpoint}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -167,7 +169,7 @@ export async function updateAdminProjectStatus(token, id, status) {
 
 export async function getAdminProjectUnitTypes(token, projectId) {
   const res = await adminRequest(`/admin/projects/${projectId}/unit-types`, token, { method: 'GET' });
-  return res.data || [];
+  return requireCollection(res, 'project unit types');
 }
 
 export async function createAdminProjectUnitType(token, projectId, payload) {

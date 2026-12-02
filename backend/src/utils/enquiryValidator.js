@@ -1,109 +1,131 @@
-const PHONE_REGEX = /^\+?[0-9\s\-()]{5,30}$/;
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/**
- * Validates and sanitizes payload for POST /api/enquiries
- * @param {Record<string, any>} body
- * @returns {{ isValid: boolean, errors?: string[], data?: { property_id: number, name: string, phone: string, email: string | null, message: string | null, source: string } }}
- */
+const PHONE_REGEX = /^\+?[0-9 ()-]+$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const KEY_REGEX = /^[A-Za-z0-9_-]{16,100}$/;
+
 function validateEnquiryPayload(body) {
   const errors = [];
 
-  if (!body || typeof body !== 'object') {
+  if (
+    !body ||
+    typeof body !== 'object' ||
+    Array.isArray(body)
+  ) {
     return {
       isValid: false,
-      errors: ['Request payload must be a valid JSON object'],
+      errors: ['Request payload must be a JSON object']
     };
   }
 
-  // 1. property_id: required, valid positive integer
-  if (body.property_id === undefined || body.property_id === null || body.property_id === '') {
-    errors.push('property_id is required');
-  }
-  const parsedPropertyId = Number(body.property_id);
-  if (!Number.isInteger(parsedPropertyId) || parsedPropertyId <= 0) {
-    errors.push('property_id must be a positive integer');
+  function readText(field, max, required = false, min = 1) {
+    const raw = body[field];
+
+    if (raw == null) {
+      if (required) errors.push(field + ' is required');
+      return null;
+    }
+
+    if (typeof raw !== 'string') {
+      errors.push(field + ' must be a string');
+      return null;
+    }
+
+    const value = raw.trim();
+
+    if (!value) {
+      if (required) errors.push(field + ' is required');
+      return null;
+    }
+
+    if ([...value].length < min) {
+      errors.push(field + ' is too short');
+    }
+
+    if ([...value].length > max) {
+      errors.push(field + ' must not exceed ' + max + ' characters');
+    }
+
+    if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(value)) {
+      errors.push(field + ' contains unsupported characters');
+    }
+
+    return value;
   }
 
-  // 2. name: required, string, trimmed, 2-150 chars
-  if (body.name === undefined || body.name === null) {
-    errors.push('name is required');
-  }
-  const trimmedName = typeof body.name === 'string' ? body.name.trim() : '';
-  if (trimmedName.length === 0) {
-    if (!errors.includes('name is required')) errors.push('name is required and cannot be empty');
-  } else if (trimmedName.length < 2) {
-    errors.push('name must be at least 2 characters');
-  } else if (trimmedName.length > 150) {
-    errors.push('name must not exceed 150 characters');
-  }
+  let propertyId = null;
 
-  // 3. phone: required, string, trimmed, 5-30 chars, format
-  if (body.phone === undefined || body.phone === null) {
-    errors.push('phone is required');
-  }
-  const trimmedPhone = typeof body.phone === 'string' ? body.phone.trim() : '';
-  if (trimmedPhone.length === 0) {
-    if (!errors.includes('phone is required')) errors.push('phone is required and cannot be empty');
-  } else if (!PHONE_REGEX.test(trimmedPhone)) {
-    errors.push('phone must be a valid phone number (between 5 and 30 digits/characters)');
-  }
+  if (!Object.hasOwn(body, 'property_id')) {
+    errors.push('property_id must be provided');
+  } else if (body.property_id !== null) {
+    const raw = body.property_id;
 
-  // 4. email: optional, valid format, max 254 chars
-  let cleanedEmail = null;
-  if (body.email !== undefined && body.email !== null && String(body.email).trim() !== '') {
-    const trimmedEmail = String(body.email).trim();
-    if (trimmedEmail.length > 254) {
-      errors.push('email must not exceed 254 characters');
-    } else if (!EMAIL_REGEX.test(trimmedEmail)) {
-      errors.push('email must be a valid email address');
+    const validType =
+      typeof raw === 'number' ||
+      (
+        typeof raw === 'string' &&
+        /^[1-9][0-9]*$/.test(raw)
+      );
+
+    if (
+      !validType ||
+      !Number.isSafeInteger(Number(raw)) ||
+      Number(raw) <= 0
+    ) {
+      errors.push('property_id must be a positive safe integer or null');
     } else {
-      cleanedEmail = trimmedEmail.toLowerCase();
+      propertyId = Number(raw);
     }
   }
 
-  // 5. message: optional, max 2000 chars
-  let cleanedMessage = null;
-  if (body.message !== undefined && body.message !== null && String(body.message).trim() !== '') {
-    const trimmedMessage = String(body.message).trim();
-    if (trimmedMessage.length > 2000) {
-      errors.push('message must not exceed 2000 characters');
-    } else {
-      cleanedMessage = trimmedMessage;
+  const name = readText('name', 150, true, 2);
+  const phone = readText('phone', 30, true);
+  const email = readText('email', 254);
+  const message = readText('message', 2000);
+  const source = readText('source', 100) || 'website';
+  const key = readText('idempotency_key', 100);
+
+  if (phone) {
+    const digitCount = phone.replace(/[^0-9]/g, '').length;
+
+    if (
+      !PHONE_REGEX.test(phone) ||
+      digitCount < 5 ||
+      digitCount > 15
+    ) {
+      errors.push('phone must contain between 5 and 15 digits');
     }
   }
 
-  // 6. source: optional, default "website", max 100 chars
-  let cleanedSource = 'website';
-  if (body.source !== undefined && body.source !== null && String(body.source).trim() !== '') {
-    const trimmedSource = String(body.source).trim();
-    if (trimmedSource.length > 100) {
-      errors.push('source must not exceed 100 characters');
-    } else {
-      cleanedSource = trimmedSource;
-    }
+  if (email && !EMAIL_REGEX.test(email)) {
+    errors.push('email must be a valid email address');
   }
 
-  if (errors.length > 0) {
+  if (
+    body.idempotency_key != null &&
+    (!key || !KEY_REGEX.test(key))
+  ) {
+    errors.push('Invalid idempotency_key');
+  }
+
+  if (errors.length) {
     return {
       isValid: false,
-      errors,
+      errors
     };
   }
 
   return {
     isValid: true,
     data: {
-      property_id: parsedPropertyId,
-      name: trimmedName,
-      phone: trimmedPhone,
-      email: cleanedEmail,
-      message: cleanedMessage,
-      source: cleanedSource,
-    },
+      property_id: propertyId,
+      name,
+      phone,
+      email: email ? email.toLowerCase() : null,
+      message,
+      source,
+      idempotency_key: key
+    }
   };
 }
 
-module.exports = {
-  validateEnquiryPayload,
-};
+module.exports = { validateEnquiryPayload };

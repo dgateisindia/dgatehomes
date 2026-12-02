@@ -15,7 +15,7 @@ async function findActiveAmenities() {
       sort_order
     FROM amenities
     WHERE is_active = ?
-    ORDER BY category ASC, sort_order ASC, name ASC
+    ORDER BY category ASC, sort_order ASC, name ASC, id ASC
   `;
 
   const [rows] = await pool.query(query, [1]);

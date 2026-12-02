@@ -1,8 +1,17 @@
+const { readMutationKey } = require('../utils/adminMutationRequest');
 const adminMasterDataService = require('../services/adminMasterDataService');
+const AppError = require('../utils/appError');
 
 function getAdminContext(req) {
+  if (!req.admin?.clerk_user_id && !req.admin?.clerkUserId) {
+    throw new AppError(
+      'Authenticated administrator required.',
+      403
+    );
+  }
   return {
-    clerkUserId: req.admin?.clerk_user_id || req.admin?.clerkUserId || 'system',
+    clerkUserId: req.admin?.clerk_user_id || req.admin?.clerkUserId,
+    idempotencyKey: readMutationKey(req),
     displayName: req.admin?.display_name || null,
     ipAddress: req.ip || req.connection?.remoteAddress || null,
     userAgent: req.get('user-agent') || null,
@@ -16,7 +25,15 @@ function getAdminContext(req) {
 async function listAmenities(req, res, next) {
   try {
     const data = await adminMasterDataService.listAmenities(req.query);
-    return res.status(200).json({ success: true, data });
+    return res.status(200).json(
+      Array.isArray(data)
+        ? { success: true, data }
+        : {
+            success: true,
+            data: data.data,
+            pagination: data.pagination
+          }
+    );
   } catch (error) {
     return next(error);
   }
@@ -53,7 +70,7 @@ async function updateAmenity(req, res, next) {
 async function toggleAmenityStatus(req, res, next) {
   try {
     const adminContext = getAdminContext(req);
-    const isActive = req.body.is_active;
+    const isActive = req.body?.is_active;
     const data = await adminMasterDataService.toggleAmenityStatus(req.params.id, isActive, adminContext);
     return res.status(200).json({
       success: true,
@@ -72,7 +89,15 @@ async function toggleAmenityStatus(req, res, next) {
 async function listPropertyTypes(req, res, next) {
   try {
     const data = await adminMasterDataService.listPropertyTypes(req.query);
-    return res.status(200).json({ success: true, data });
+    return res.status(200).json(
+      Array.isArray(data)
+        ? { success: true, data }
+        : {
+            success: true,
+            data: data.data,
+            pagination: data.pagination
+          }
+    );
   } catch (error) {
     return next(error);
   }
@@ -109,7 +134,7 @@ async function updatePropertyType(req, res, next) {
 async function togglePropertyTypeStatus(req, res, next) {
   try {
     const adminContext = getAdminContext(req);
-    const isActive = req.body.is_active;
+    const isActive = req.body?.is_active;
     const data = await adminMasterDataService.togglePropertyTypeStatus(req.params.id, isActive, adminContext);
     return res.status(200).json({
       success: true,
@@ -128,7 +153,15 @@ async function togglePropertyTypeStatus(req, res, next) {
 async function listTags(req, res, next) {
   try {
     const data = await adminMasterDataService.listTags(req.query);
-    return res.status(200).json({ success: true, data });
+    return res.status(200).json(
+      Array.isArray(data)
+        ? { success: true, data }
+        : {
+            success: true,
+            data: data.data,
+            pagination: data.pagination
+          }
+    );
   } catch (error) {
     return next(error);
   }
@@ -165,7 +198,7 @@ async function updateTag(req, res, next) {
 async function toggleTagStatus(req, res, next) {
   try {
     const adminContext = getAdminContext(req);
-    const isActive = req.body.is_active;
+    const isActive = req.body?.is_active;
     const data = await adminMasterDataService.toggleTagStatus(req.params.id, isActive, adminContext);
     return res.status(200).json({
       success: true,
@@ -184,7 +217,15 @@ async function toggleTagStatus(req, res, next) {
 async function listProjects(req, res, next) {
   try {
     const data = await adminMasterDataService.listProjects(req.query);
-    return res.status(200).json({ success: true, data });
+    return res.status(200).json(
+      Array.isArray(data)
+        ? { success: true, data }
+        : {
+            success: true,
+            data: data.data,
+            pagination: data.pagination
+          }
+    );
   } catch (error) {
     return next(error);
   }
@@ -230,7 +271,7 @@ async function updateProject(req, res, next) {
 async function updateProjectStatus(req, res, next) {
   try {
     const adminContext = getAdminContext(req);
-    const status = req.body.status;
+    const status = req.body?.status;
     const data = await adminMasterDataService.updateProjectStatus(req.params.id, status, adminContext);
     return res.status(200).json({
       success: true,

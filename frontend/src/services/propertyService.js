@@ -1,3 +1,5 @@
+import { validatePropertyDetail } from '../utils/frontendReadContracts.js';
+import { normalizeListingFilters } from '../utils/publicListingPolicy';
 import { apiClient } from './apiClient';
 import { propertyTypeService } from './propertyTypeService';
 
@@ -18,13 +20,11 @@ export const propertyService = {
    * @param {number} [limit=6]
    * @returns {Promise<{ success: boolean, data: any[], pagination: any }>}
    */
-  async getFeaturedProperties(limit = 6) {
+  async getFeaturedProperties(limit = 6, { signal } = {}) {
     return apiClient('/properties', {
       method: 'GET',
-      params: {
-        featured: true,
-        limit,
-      },
+      signal,
+      params: normalizeListingFilters({ featured: true, limit }),
     });
   },
 
@@ -33,10 +33,11 @@ export const propertyService = {
    * @param {Record<string, any>} [filters={}]
    * @returns {Promise<{ success: boolean, data: any[], pagination: any }>}
    */
-  async getProperties(filters = {}) {
+  async getProperties(filters = {}, { signal } = {}) {
     return apiClient('/properties', {
       method: 'GET',
-      params: filters,
+      signal,
+      params: normalizeListingFilters(filters),
     });
   },
 
@@ -45,9 +46,12 @@ export const propertyService = {
    * @param {string} slug
    * @returns {Promise<{ success: boolean, data: any }>}
    */
-  async getPropertyBySlug(slug) {
-    return apiClient(`/properties/${encodeURIComponent(slug)}`, {
+  async getPropertyBySlug(slug, { signal } = {}) {
+    const response = await apiClient(`/properties/${encodeURIComponent(slug)}`, {
       method: 'GET',
+      signal
     });
+
+    return validatePropertyDetail(response, slug);
   },
 };

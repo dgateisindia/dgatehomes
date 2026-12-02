@@ -1,4 +1,10 @@
+const { executeIdempotentMutation, createMutationIdentity } = require('../utils/adminMutationIdempotency');
+const { findCompletedMutation } = require('../utils/completedMutationLookup');
+const { getAuditRequestId } = require('../utils/requestAuditContext');
 const { pool } = require('../config/db');
+const config = require('../config/env');
+const AppError = require('../utils/appError');
+const { attachVideoReservation } = require('./videoUploadRegistryRepository');
 
 /**
  * Formats a property_videos row for safe API output.
@@ -24,8 +30,8 @@ function sanitizeVideoRow(row) {
 /**
  * Retrieves all videos for a property ordered by sort_order ASC, id ASC.
  */
-async function findVideosByPropertyId(propertyId) {
-  const [rows] = await pool.query(
+async function findVideosByPropertyId(propertyId, executor = pool) {
+  const [rows] = await executor.query(
     `
       SELECT
         id,
@@ -53,8 +59,8 @@ async function findVideosByPropertyId(propertyId) {
 /**
  * Retrieves a single video record (including internal cloudinary_public_id).
  */
-async function findVideoByIdAndPropertyId(videoId, propertyId) {
-  const [rows] = await pool.query(
+async function findVideoByIdAndPropertyId(videoId, propertyId, executor = pool) {
+  const [rows] = await executor.query(
     `
       SELECT
         id,
@@ -94,11 +100,21 @@ async function countVideosByPropertyId(propertyId) {
 /**
  * Inserts a verified Cloudinary video asset into property_videos within a transaction.
  */
-async function insertPropertyVideoTransaction(propertyId, assetData, adminContext = {}) {
-  const connection = await pool.getConnection();
+async function insertPropertyVideoTransaction(propertyId, assetData, adminContext = {}, callerConnection = null) {
+  const ownsTransaction = callerConnection == null;
+  const connection = callerConnection || await pool.getConnection();
 
   try {
-    await connection.beginTransaction();
+    if (ownsTransaction) await connection.beginTransaction();
+    const [propertyRows] = await connection.query(
+      'SELECT id FROM properties WHERE id = ? AND deleted_at IS NULL FOR UPDATE',
+      [propertyId]
+    );
+
+    if (!propertyRows.length) {
+      throw new AppError('Property not found', 404);
+    }
+
 
     // Lock existing property videos to compute sort_order
     const [statsRows] = await connection.query(
@@ -114,6 +130,16 @@ async function insertPropertyVideoTransaction(propertyId, assetData, adminContex
     );
 
     const stats = statsRows[0] || { totalCount: 0, maxSortOrder: 0 };
+    if (
+      Number(stats.totalCount) >=
+      (config.media?.maxVideosPerProperty || 3)
+    ) {
+      throw new AppError(
+        'Maximum videos per property exceeded',
+        409
+      );
+    }
+
     const sortOrder = Number(stats.maxSortOrder) + 1;
 
     const [res] = await connection.query(
@@ -149,211 +175,497 @@ async function insertPropertyVideoTransaction(propertyId, assetData, adminContex
 
     const videoId = res.insertId;
 
-    // Optional audit log if adminContext has actor
-    if (adminContext.actorClerkId) {
-      await connection.query(
-        `
-          INSERT INTO admin_audit_logs (
-            actor_clerk_id,
-            action,
-            target_entity,
-            target_id,
-            details_json,
-            ip_address,
-            user_agent
-          ) VALUES (?, 'VIDEO_UPLOAD', 'property_videos', ?, ?, ?, ?)
-        `,
-        [
-          adminContext.actorClerkId,
-          String(videoId),
-          JSON.stringify({
-            property_id: propertyId,
-            cloudinary_public_id: assetData.cloudinary_public_id,
-            title: assetData.title,
-            duration: assetData.duration_seconds,
-            bytes: assetData.file_size_bytes,
-          }),
-          adminContext.ipAddress || null,
-          adminContext.userAgent || null,
-        ]
-      ).catch((err) => console.warn('[Audit Log Warning]', err.message));
-    }
+    await attachVideoReservation(
+      connection,
+      propertyId,
+      assetData,
+      adminContext.actorClerkId
+    );
 
-    await connection.commit();
+    // Write the upload audit within the same transaction.
+
+    await connection.query(
+      'INSERT INTO admin_activity_logs ' +
+      '(request_id, clerk_user_id, action, entity_type, entity_id, ' +
+      'old_values, new_values, ip_address, user_agent) ' +
+      "VALUES (?, ?, 'VIDEO_UPLOAD', 'property_videos', ?, NULL, ?, ?, ?)",
+      [
+        getAuditRequestId(),
+        adminContext.actorClerkId,
+        videoId,
+        JSON.stringify({
+          property_id: propertyId,
+          title: assetData.title
+        }),
+        adminContext.ipAddress || null,
+        adminContext.userAgent || null
+      ]
+    );
+
+    if (ownsTransaction) await connection.commit();
     return videoId;
   } catch (error) {
-    await connection.rollback();
+    if (ownsTransaction) await connection.rollback();
     throw error;
   } finally {
-    connection.release();
+    if (ownsTransaction) connection.release();
   }
 }
 
 /**
  * Updates video title within a transaction.
  */
-async function updateVideoTitleTransaction(videoId, propertyId, title, adminContext = {}) {
-  const connection = await pool.getConnection();
 
-  try {
-    await connection.beginTransaction();
+async function lockVideoProperty(connection, propertyId) {
 
-    await connection.query(
-      'UPDATE property_videos SET title = ? WHERE id = ? AND property_id = ?',
-      [title, videoId, propertyId]
-    );
+  const [rows] = await connection.query(
+    'SELECT id FROM properties ' +
+    'WHERE id = ? AND deleted_at IS NULL FOR UPDATE',
+    [propertyId]
+  );
 
-    if (adminContext.actorClerkId) {
-      await connection.query(
-        `
-          INSERT INTO admin_audit_logs (
-            actor_clerk_id,
-            action,
-            target_entity,
-            target_id,
-            details_json,
-            ip_address,
-            user_agent
-          ) VALUES (?, 'VIDEO_UPDATE', 'property_videos', ?, ?, ?, ?)
-        `,
-        [
-          adminContext.actorClerkId,
-          String(videoId),
-          JSON.stringify({ property_id: propertyId, title }),
-          adminContext.ipAddress || null,
-          adminContext.userAgent || null,
-        ]
-      ).catch((err) => console.warn('[Audit Log Warning]', err.message));
-    }
-
-    await connection.commit();
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
+  if (!rows.length) {
+    throw new AppError('Property not found', 404);
   }
 }
 
-/**
- * Reorders videos atomically for a property.
- */
-async function reorderVideosTransaction(propertyId, videosOrder, adminContext = {}) {
-  const connection = await pool.getConnection();
+async function findLockedVideo(
+  connection,
+  propertyId,
+  videoId
+) {
 
-  try {
-    await connection.beginTransaction();
+  const [rows] = await connection.query(
+    'SELECT id, title, video_url, cloudinary_public_id, sort_order ' +
+    'FROM property_videos WHERE id = ? AND property_id = ? FOR UPDATE',
+    [videoId, propertyId]
+  );
 
-    const [existingRows] = await connection.query(
-      'SELECT id FROM property_videos WHERE property_id = ? FOR UPDATE',
-      [propertyId]
-    );
-
-    const existingIdSet = new Set(existingRows.map((r) => Number(r.id)));
-
-    for (const item of videosOrder) {
-      const vidId = Number(item.id);
-      const newOrder = Number(item.sort_order);
-      if (existingIdSet.has(vidId) && Number.isInteger(newOrder)) {
-        await connection.query(
-          'UPDATE property_videos SET sort_order = ? WHERE id = ? AND property_id = ?',
-          [newOrder, vidId, propertyId]
-        );
-      }
-    }
-
-    if (adminContext.actorClerkId) {
-      await connection.query(
-        `
-          INSERT INTO admin_audit_logs (
-            actor_clerk_id,
-            action,
-            target_entity,
-            target_id,
-            details_json,
-            ip_address,
-            user_agent
-          ) VALUES (?, 'VIDEO_REORDER', 'property_videos', ?, ?, ?, ?)
-        `,
-        [
-          adminContext.actorClerkId,
-          String(propertyId),
-          JSON.stringify({ reorderedCount: videosOrder.length }),
-          adminContext.ipAddress || null,
-          adminContext.userAgent || null,
-        ]
-      ).catch((err) => console.warn('[Audit Log Warning]', err.message));
-    }
-
-    await connection.commit();
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
+  if (!rows.length) {
+    throw new AppError('Video not found', 404);
   }
+
+  return rows[0];
 }
 
-/**
- * Deletes a video record and repacks sort_order.
- */
-async function deleteVideoTransaction(videoId, propertyId, adminContext = {}) {
-  const connection = await pool.getConnection();
+async function writeVideoAudit(
+  connection,
+  adminContext,
+  action,
+  entityId,
+  oldValues,
+  newValues
+) {
 
-  try {
-    await connection.beginTransaction();
+  if (!adminContext?.actorClerkId) {
+    throw new AppError('Administrator identity required', 403);
+  }
 
-    await connection.query(
-      'DELETE FROM property_videos WHERE id = ? AND property_id = ?',
-      [videoId, propertyId]
+  await connection.query(
+    'INSERT INTO admin_activity_logs ' +
+    '(clerk_user_id, action, entity_type, entity_id, ' +
+    'old_values, new_values, ip_address, user_agent, request_id) ' +
+    "VALUES (?, ?, 'property_videos', ?, ?, ?, ?, ?, ?)",
+    [
+      adminContext.actorClerkId,
+      action,
+      entityId,
+      oldValues == null
+        ? null
+        : JSON.stringify(oldValues),
+      newValues == null
+        ? null
+        : JSON.stringify(newValues),
+      adminContext.ipAddress || null,
+      adminContext.userAgent || null,
+      getAuditRequestId()
+    ]
+  );
+}
+
+function normalizeVideoOrder(items, existingRows) {
+
+  if (
+    !Array.isArray(items) ||
+    items.length === 0 ||
+    items.length !== existingRows.length
+  ) {
+    throw new AppError(
+      'Video reorder must include every current video',
+      409
     );
+  }
 
-    // Re-pack remaining sort orders sequentially
-    const [remaining] = await connection.query(
-      'SELECT id FROM property_videos WHERE property_id = ? ORDER BY sort_order ASC, id ASC FOR UPDATE',
-      [propertyId]
-    );
+  const existingIds =
+    new Set(existingRows.map(row => String(row.id)));
 
-    for (let i = 0; i < remaining.length; i += 1) {
-      await connection.query(
-        'UPDATE property_videos SET sort_order = ? WHERE id = ?',
-        [i + 1, remaining[i].id]
+  const seenIds = new Set();
+  const seenOrders = new Set();
+
+  const normalized = items.map(item => {
+
+    const rawId = item?.id;
+    const order = item?.sort_order;
+
+    if (
+      !['string', 'number'].includes(typeof rawId) ||
+      !/^[1-9][0-9]*$/.test(String(rawId)) ||
+      !Number.isSafeInteger(Number(rawId)) ||
+      !Number.isSafeInteger(order) ||
+      order < 0 ||
+      order > 4294967295
+    ) {
+      throw new AppError('Invalid video reorder values', 400);
+    }
+
+    const id = String(rawId);
+
+    if (
+      !existingIds.has(id) ||
+      seenIds.has(id) ||
+      seenOrders.has(order)
+    ) {
+      throw new AppError(
+        'Duplicate or unavailable video reorder entry',
+        409
       );
     }
 
-    if (adminContext.actorClerkId) {
-      await connection.query(
-        `
-          INSERT INTO admin_audit_logs (
-            actor_clerk_id,
-            action,
-            target_entity,
-            target_id,
-            details_json,
-            ip_address,
-            user_agent
-          ) VALUES (?, 'VIDEO_DELETE', 'property_videos', ?, ?, ?, ?)
-        `,
-        [
-          adminContext.actorClerkId,
-          String(videoId),
-          JSON.stringify({ property_id: propertyId }),
-          adminContext.ipAddress || null,
-          adminContext.userAgent || null,
-        ]
-      ).catch((err) => console.warn('[Audit Log Warning]', err.message));
+    seenIds.add(id);
+    seenOrders.add(order);
+
+    return {
+      id,
+      sort_order: order
+    };
+  });
+
+  normalized.sort(
+    (a, b) => a.sort_order - b.sort_order
+  );
+
+  return normalized.map((item, index) => ({
+    id: item.id,
+    sort_order: index + 1
+  }));
+}
+
+async function enqueueVideoDeletion(
+  connection,
+  propertyId,
+  video
+) {
+
+  const cloudName = config.cloudinary.cloudName;
+
+  const publicId = video.cloudinary_public_id;
+
+  const prefix =
+    'dgate-homes/properties/' +
+    propertyId +
+    '/videos/';
+
+  let deliveryUrl;
+
+  try {
+    deliveryUrl = new URL(video.video_url);
+  } catch {
+    throw new AppError('Invalid stored video URL', 409);
+  }
+
+  if (
+    !cloudName ||
+    deliveryUrl.protocol !== 'https:' ||
+    deliveryUrl.hostname !== 'res.cloudinary.com' ||
+    !deliveryUrl.pathname.startsWith(
+      '/' + cloudName + '/video/upload/'
+    ) ||
+    typeof publicId !== 'string' ||
+    !publicId.startsWith(prefix) ||
+    publicId.length <= prefix.length ||
+    publicId.length > 255 ||
+    !/^[A-Za-z0-9_/-]+$/.test(publicId)
+  ) {
+    throw new AppError(
+      'Stored video identity requires review',
+      409
+    );
+  }
+
+  const [rows] = await connection.query(
+    'SELECT id, property_id, status ' +
+    'FROM media_upload_registry ' +
+    'WHERE cloud_name = ? ' +
+    "AND resource_type = 'video' " +
+    'AND cloudinary_public_id = ? FOR UPDATE',
+    [cloudName, publicId]
+  );
+
+  const registered = rows[0] || null;
+
+  if (registered) {
+
+    if (
+      registered.status !== 'attached' ||
+      String(registered.property_id) !== String(propertyId)
+    ) {
+      throw new AppError(
+        'Video registry ownership or state mismatch',
+        409
+      );
     }
 
-    await connection.commit();
+    const [result] = await connection.query(
+      "UPDATE media_upload_registry SET status = 'cleanup_pending' " +
+      "WHERE id = ? AND status = 'attached'",
+      [registered.id]
+    );
+
+    if (result.affectedRows !== 1) {
+      throw new AppError('Video registry state changed', 409);
+    }
+  }
+
+  await connection.query(
+    'INSERT INTO media_cleanup_jobs ' +
+    '(registry_id, property_id, resource_type, cloud_name, ' +
+    'cloudinary_public_id, reason, status, next_retry_at) ' +
+    "VALUES (?, ?, 'video', ?, ?, 'admin_deleted_media', 'pending', " +
+    'DATE_ADD(NOW(), INTERVAL 24 HOUR))',
+    [
+      registered ? registered.id : null,
+      propertyId,
+      cloudName,
+      publicId
+    ]
+  );
+}
+
+async function updateVideoTitleTransaction(
+  videoId,
+  propertyId,
+  title,
+  adminContext = {}, callerConnection = null
+) {
+
+  const ownsTransaction = callerConnection == null;
+  const connection = callerConnection || await pool.getConnection();
+
+  try {
+
+    if (ownsTransaction) await connection.beginTransaction();
+
+    await lockVideoProperty(connection, propertyId);
+
+    const current = await findLockedVideo(
+      connection,
+      propertyId,
+      videoId
+    );
+
+    await connection.query(
+      'UPDATE property_videos SET title = ? ' +
+      'WHERE id = ? AND property_id = ?',
+      [title, videoId, propertyId]
+    );
+
+    await writeVideoAudit(
+      connection,
+      adminContext,
+      'VIDEO_UPDATE',
+      videoId,
+      { title: current.title },
+      { title, property_id: propertyId }
+    );
+
+    if (ownsTransaction) await connection.commit();
+
   } catch (error) {
-    await connection.rollback();
+
+    if (ownsTransaction) await connection.rollback();
     throw error;
+
   } finally {
-    connection.release();
+
+    if (ownsTransaction) connection.release();
   }
 }
 
+async function reorderVideosTransaction(
+  propertyId,
+  videosOrder,
+  adminContext = {}, callerConnection = null
+) {
+
+  const ownsTransaction = callerConnection == null;
+  const connection = callerConnection || await pool.getConnection();
+
+  try {
+
+    if (ownsTransaction) await connection.beginTransaction();
+
+    await lockVideoProperty(connection, propertyId);
+
+    const [existingRows] = await connection.query(
+      'SELECT id, sort_order FROM property_videos ' +
+      'WHERE property_id = ? FOR UPDATE',
+      [propertyId]
+    );
+
+    const normalized =
+      normalizeVideoOrder(videosOrder, existingRows);
+
+    for (const item of normalized) {
+
+      await connection.query(
+        'UPDATE property_videos SET sort_order = ? ' +
+        'WHERE id = ? AND property_id = ?',
+        [item.sort_order, item.id, propertyId]
+      );
+    }
+
+    await writeVideoAudit(
+      connection,
+      adminContext,
+      'VIDEO_REORDER',
+      propertyId,
+      { videos: existingRows },
+      { videos: normalized }
+    );
+
+    if (ownsTransaction) await connection.commit();
+
+  } catch (error) {
+
+    if (ownsTransaction) await connection.rollback();
+    throw error;
+
+  } finally {
+
+    if (ownsTransaction) connection.release();
+  }
+}
+
+async function deleteVideoTransaction(
+  videoId,
+  propertyId,
+  adminContext = {}, callerConnection = null
+) {
+
+  const ownsTransaction = callerConnection == null;
+  const connection = callerConnection || await pool.getConnection();
+
+  try {
+
+    if (ownsTransaction) await connection.beginTransaction();
+
+    await lockVideoProperty(connection, propertyId);
+
+    const video = await findLockedVideo(
+      connection,
+      propertyId,
+      videoId
+    );
+
+    await connection.query(
+      'DELETE FROM property_videos ' +
+      'WHERE id = ? AND property_id = ?',
+      [videoId, propertyId]
+    );
+
+    await enqueueVideoDeletion(
+      connection,
+      propertyId,
+      video
+    );
+
+    const [remaining] = await connection.query(
+      'SELECT id FROM property_videos ' +
+      'WHERE property_id = ? ' +
+      'ORDER BY sort_order ASC, id ASC FOR UPDATE',
+      [propertyId]
+    );
+
+    for (let i = 0; i < remaining.length; i++) {
+
+      await connection.query(
+        'UPDATE property_videos SET sort_order = ? ' +
+        'WHERE id = ? AND property_id = ?',
+        [i + 1, remaining[i].id, propertyId]
+      );
+    }
+
+    await writeVideoAudit(
+      connection,
+      adminContext,
+      'VIDEO_DELETE',
+      videoId,
+      {
+        property_id: propertyId,
+        title: video.title
+      },
+      {
+        cleanup_queued: true
+      }
+    );
+
+    if (ownsTransaction) await connection.commit();
+
+  } catch (error) {
+
+    if (ownsTransaction) await connection.rollback();
+
+    throw error;
+
+  } finally {
+
+    if (ownsTransaction) connection.release();
+  }
+}
+
+function verifyAttachmentReceipt(receipt, propertyId) {
+  if (!receipt ||
+      receipt.entityType !== "property_video" ||
+      receipt.entityId !== String(propertyId)) {
+    throw new Error("Invalid video attachment receipt.");
+  }
+}
+
+async function findCompletedVideoAttachment(input, propertyId) {
+  const identity = createMutationIdentity(input);
+  const receipt = await findCompletedMutation(pool, identity);
+
+  if (receipt) {
+    verifyAttachmentReceipt(receipt, propertyId);
+  }
+
+  return receipt;
+}
+
+async function insertIdempotentPropertyVideo(
+  propertyId, assetData, adminContext, input
+) {
+  const result = await executeIdempotentMutation(
+    pool, input, async connection => {
+      await insertPropertyVideoTransaction(
+        propertyId, assetData, adminContext, connection
+      );
+
+      return {
+        entityId: String(propertyId),
+        entityType: "property_video"
+      };
+    }
+  );
+
+  verifyAttachmentReceipt(result.receipt, propertyId);
+
+  return result.receipt;
+}
+
 module.exports = {
+  findCompletedVideoAttachment,
+  insertIdempotentPropertyVideo,
   sanitizeVideoRow,
   findVideosByPropertyId,
   findVideoByIdAndPropertyId,

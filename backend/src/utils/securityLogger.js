@@ -1,3 +1,5 @@
+const { logFailure } = require('./safeServerLogger');
+const { getAuditRequestId, normalizeAuditRequestId } = require('./requestAuditContext');
 const { pool } = require('../config/db');
 
 /**
@@ -49,7 +51,7 @@ async function logSecurityEvent({
       clerkUserId || null,
       eventType,
       severity,
-      requestId || null,
+      getAuditRequestId() || normalizeAuditRequestId(requestId),
       sanitizedIp,
       sanitizedUa,
       metaJson,
@@ -57,7 +59,7 @@ async function logSecurityEvent({
 
     return result.insertId;
   } catch (error) {
-    console.error('[SecurityLogger] Failed to record security event:', error.message);
+    logFailure('security_event_write', error, { id: getAuditRequestId() });
     return null;
   }
 }

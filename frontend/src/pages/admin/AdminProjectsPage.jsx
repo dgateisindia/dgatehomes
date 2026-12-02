@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
+import MasterPagination, { validateMasterPage } from '../../components/admin/MasterPagination';
+import React, {useState, useEffect, useCallback, useRef} from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
 import {
@@ -48,6 +50,7 @@ function formatDate(val) {
 
 export default function AdminProjectsPage() {
   const { getToken } = useAuth();
+  const guardAdminMutation = useAdminMutationGuard();
 
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -55,6 +58,9 @@ export default function AdminProjectsPage() {
   const [successBanner, setSuccessBanner] = useState(null);
 
   // Filters
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState(null);
+  const requestSequence = useRef(0);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
 
@@ -74,6 +80,8 @@ export default function AdminProjectsPage() {
   });
 
   const fetchProjects = useCallback(async () => {
+    const requestId = ++requestSequence.current;
+
     setLoading(true);
     setError(null);
 
@@ -82,20 +90,42 @@ export default function AdminProjectsPage() {
       if (!token) throw new Error('Authentication token required.');
 
       const res = await getAdminProjects(token, {
+        page,
+        limit: 25,
         search,
         status: statusFilter,
       });
-      setProjects(res.data || []);
+      const result = validateMasterPage(res, page);
+
+      if (requestId !== requestSequence.current) return;
+
+      if (result.data.length === 0 && page > 1) {
+        setPage(page - 1);
+        return;
+      }
+
+      setProjects(result.data);
+      setPagination(result.pagination);
     } catch (err) {
+      if (requestId !== requestSequence.current) return;
+
+      setProjects([]);
+      setPagination(null);
       console.error('[AdminProjectsPage] Load error:', err);
       setError(err.message || 'Failed to load projects.');
     } finally {
-      setLoading(false);
+      if (requestId === requestSequence.current) {
+        setLoading(false);
+      }
     }
-  }, [getToken, search, statusFilter]);
+  }, [getToken, search, statusFilter, page]);
 
   useEffect(() => {
     fetchProjects();
+
+    return () => {
+      requestSequence.current++;
+    };
   }, [fetchProjects]);
 
   const handleOpenAdd = () => {
@@ -128,7 +158,7 @@ export default function AdminProjectsPage() {
     setModalOpen(true);
   };
 
-  const handleFormSubmit = async (e) => {
+  const handleFormSubmit = guardAdminMutation(async (e) => {
     e.preventDefault();
     if (!formData.name.trim() || !formData.location.trim()) {
       setFormError('Project name and location are required.');
@@ -154,9 +184,9 @@ export default function AdminProjectsPage() {
     } finally {
       setSubmitting(false);
     }
-  };
+  });
 
-  const handleStatusTransition = async (projectId, newStatus) => {
+  const handleStatusTransition = guardAdminMutation(async (projectId, newStatus) => {
     setError(null);
     try {
       const token = await getToken();
@@ -166,7 +196,7 @@ export default function AdminProjectsPage() {
     } catch (err) {
       setError(err.message || 'Failed to update project status.');
     }
-  };
+  });
 
   return (
     <div style={{ padding: '1.75rem 2rem', maxWidth: '1440px', margin: '0 auto' }}>
@@ -290,7 +320,11 @@ export default function AdminProjectsPage() {
             type="text"
             placeholder="Search project name or location..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              requestSequence.current++;
+              setPage(1);
+              setSearch(e.target.value);
+            }}
             style={{
               width: '100%',
               padding: '0.55rem 0.75rem 0.55rem 2rem',
@@ -305,7 +339,11 @@ export default function AdminProjectsPage() {
         <div>
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              requestSequence.current++;
+              setPage(1);
+              setStatusFilter(e.target.value);
+            }}
             style={{
               width: '100%',
               padding: '0.55rem 0.75rem',
@@ -327,6 +365,7 @@ export default function AdminProjectsPage() {
           <button
             type="button"
             onClick={() => {
+              setPage(1);
               setSearch('');
               setStatusFilter('');
             }}
@@ -550,6 +589,13 @@ export default function AdminProjectsPage() {
               )}
             </tbody>
           </table>
+          <MasterPagination
+            page={page}
+            pagination={pagination}
+            loading={loading}
+            error={error}
+            onPageChange={setPage}
+          />
         </div>
       </div>
 

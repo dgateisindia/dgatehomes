@@ -1,4 +1,5 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+import { fetchWithApiTimeout } from './apiTransport.js';
+import { API_BASE_URL } from '../config/api.js';
 
 function buildQuery(params = {}) {
   const sp = new URLSearchParams();
@@ -22,7 +23,7 @@ function buildQuery(params = {}) {
 export async function getAdminSecurityEvents(token, params = {}) {
   if (!token) throw new Error('Authentication token is required.');
 
-  const response = await fetch(`${API_BASE_URL}/admin/security-events${buildQuery(params)}`, {
+  const response = await fetchWithApiTimeout(`${API_BASE_URL}/admin/security-events${buildQuery(params)}`, {
     method: 'GET',
     headers: {
       'Content-Type': 'application/json',
@@ -49,7 +50,7 @@ export async function getAdminSecurityEvents(token, params = {}) {
 export async function getAdminSecurityEventFilters(token) {
   if (!token) throw new Error('Authentication token is required.');
 
-  const response = await fetch(`${API_BASE_URL}/admin/security-events/filters`, {
+  const response = await fetchWithApiTimeout(`${API_BASE_URL}/admin/security-events/filters`, {
     method: 'GET',
     headers: {
       'Content-Type': 'application/json',

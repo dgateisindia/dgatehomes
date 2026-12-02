@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import { resolveEnquiryProperty, validateEnquiryFields, getSubmissionKey, requireEnquiryReceipt } from '../../utils/enquirySubmission';
+import React, { useState, useEffect, useRef } from 'react';
 import { Phone, MessageCircle, Send, CheckCircle2, AlertCircle, Building2, ShieldCheck } from 'lucide-react';
 import PrimaryButton from '../common/PrimaryButton';
 import { enquiryService } from '../../services/enquiryService';
@@ -16,6 +17,8 @@ function buildEnquiryMessage(prop) {
 }
 
 export default function PropertyEnquiryForm({ property }) {
+  const submitLock = useRef(false);
+  const pendingSubmission = useRef(null);
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
@@ -44,64 +47,77 @@ export default function PropertyEnquiryForm({ property }) {
   }, [property?.id, property?.title, property?.selectedBhk]);
 
   const validate = () => {
-    const errs = {};
-    if (!formData.name.trim()) {
-      errs.name = 'Full name is required';
-    } else if (formData.name.trim().length < 2) {
-      errs.name = 'Name must be at least 2 characters';
+    const errors = validateEnquiryFields(formData);
+
+    setValidationErrors(errors);
+
+    if (errors.message) {
+      setError(errors.message);
     }
 
-    if (!formData.phone.trim()) {
-      errs.phone = 'Phone number is required';
-    } else if (!PHONE_REGEX.test(formData.phone.trim())) {
-      errs.phone = 'Please enter a valid phone number (min 7 digits)';
-    }
-
-    if (formData.email.trim() && !EMAIL_REGEX.test(formData.email.trim())) {
-      errs.email = 'Please enter a valid email address';
-    }
-
-    setValidationErrors(errs);
-    return Object.keys(errs).length === 0;
+    return Object.keys(errors).length === 0;
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!validate()) return;
-    const propertyId = property?.id || 1;
 
-    setLoading(true);
+    if (submitLock.current || success) return;
+
     setError(null);
 
-    const payload = {
-      property_id: propertyId,
-      name: formData.name.trim(),
-      phone: formData.phone.trim(),
-      email: formData.email.trim() ? formData.email.trim() : undefined,
-      message: formData.message.trim() ? formData.message.trim() : undefined,
-      source: property?.id ? 'property-card' : 'property-detail-page',
-    };
+    if (!validate()) return;
+
+    submitLock.current = true;
+    setLoading(true);
 
     try {
-      const res = await enquiryService.submitEnquiry(payload);
-      if (res && res.success) {
-        setSuccess(true);
-        setEnquiryId(res.data?.enquiryId);
-        // Clear form after successful submission
-        setFormData({
-          name: '',
-          phone: '',
-          email: '',
-          message: '',
-        });
-        setValidationErrors({});
-      } else {
-        throw new Error(res?.message || 'Failed to submit enquiry');
-      }
+      const propertyId = resolveEnquiryProperty(property);
+
+      const payload = {
+        property_id: propertyId,
+        name: formData.name.trim(),
+        phone: formData.phone.trim(),
+        email: formData.email.trim().toLowerCase() || null,
+        message: formData.message.trim() || null,
+        source: propertyId === null
+          ? 'general-website'
+          : 'property-detail-page'
+      };
+
+      pendingSubmission.current = getSubmissionKey(
+        pendingSubmission.current,
+        payload
+      );
+
+      const res = await enquiryService.submitEnquiry({
+        ...payload,
+        idempotency_key: pendingSubmission.current.key
+      });
+
+      const confirmedId = requireEnquiryReceipt(res);
+
+      pendingSubmission.current = null;
+
+      setSuccess(true);
+      setEnquiryId(confirmedId);
+
+      setFormData({
+        name: '',
+        phone: '',
+        email: '',
+        message: ''
+      });
+
+      setValidationErrors({});
+
     } catch (err) {
-      console.error('Enquiry submission error:', err);
-      setError(err.message || 'Unable to submit enquiry. Please try again or call our specialist directly.');
+      setError(
+        err.message ||
+        'Unable to submit enquiry. Please try again.'
+      );
+
     } finally {
+      submitLock.current = false;
       setLoading(false);
     }
   };
@@ -308,6 +324,7 @@ export default function PropertyEnquiryForm({ property }) {
             type="text"
             placeholder="e.g. Rahul Sharma"
             value={formData.name}
+            disabled={loading}
             onChange={(e) => {
               setFormData({ ...formData, name: e.target.value });
               if (validationErrors.name) setValidationErrors({ ...validationErrors, name: null });
@@ -338,6 +355,7 @@ export default function PropertyEnquiryForm({ property }) {
             type="tel"
             placeholder="e.g. +91 98765 43210"
             value={formData.phone}
+            disabled={loading}
             onChange={(e) => {
               setFormData({ ...formData, phone: e.target.value });
               if (validationErrors.phone) setValidationErrors({ ...validationErrors, phone: null });
@@ -368,6 +386,7 @@ export default function PropertyEnquiryForm({ property }) {
             type="email"
             placeholder="e.g. rahul@example.com"
             value={formData.email}
+            disabled={loading}
             onChange={(e) => {
               setFormData({ ...formData, email: e.target.value });
               if (validationErrors.email) setValidationErrors({ ...validationErrors, email: null });
@@ -398,6 +417,7 @@ export default function PropertyEnquiryForm({ property }) {
             rows={3}
             placeholder="Share your specific questions or site visit preferences..."
             value={formData.message}
+            disabled={loading}
             onChange={(e) => setFormData({ ...formData, message: e.target.value })}
             style={{
               width: '100%',

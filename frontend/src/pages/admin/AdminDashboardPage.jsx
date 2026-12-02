@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { createPropertyRequest } from '../../utils/publicPropertyPagination';
+import { getDashboardPropertyStatus } from '../../utils/dashboardSummaryValidator';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
 import {
@@ -26,56 +28,95 @@ import { getDashboardSummary } from '../../services/adminDashboardService';
 import { formatPrice } from '../../utils/formatters';
 
 export default function AdminDashboardPage() {
-  const { getToken } = useAuth();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState(null);
+  
+const {
+    getToken,
+    sessionId,
+    userId,
+    isSignedIn,
+    isLoaded
+  } = useAuth();
 
-  const fetchSummary = useCallback(async (isRefresh = false) => {
-    if (isRefresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
-    setError(null);
+  const [revision, setRevision] = useState(0);
+  const [state, setState] = useState(null);
 
-    try {
-      const token = await getToken();
-      if (!token) {
-        throw new Error('Unable to retrieve admin authentication token.');
-      }
-      const result = await getDashboardSummary(token);
-      setData(result);
-    } catch (err) {
-      console.error('[AdminDashboardPage] Failed to fetch summary:', err);
-      setError(err.message || 'Failed to load dashboard summary metrics.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [getToken]);
+  const identity = useMemo(
+    () => ({ sessionId, userId, revision }),
+    [sessionId, userId, revision]
+  );
+
+  const fetchSummary = useCallback(() => {
+    setRevision(value => value + 1);
+  }, []);
 
   useEffect(() => {
-    fetchSummary();
-  }, [fetchSummary]);
 
-  const summary = data?.summary || {
-    totalProperties: 0,
-    publishedProperties: 0,
-    draftProperties: 0,
-    archivedProperties: 0,
-    featuredProperties: 0,
-    propertiesPublishedThisMonth: 0,
-    totalEnquiries: 0,
-    newEnquiries: 0,
-    contactedEnquiries: 0,
-    inProgressEnquiries: 0,
-    closedEnquiries: 0,
-    overdueFollowUps: 0,
-    enquiriesToday: 0,
-    enquiriesThisWeek: 0,
-  };
+    if (!isLoaded || !isSignedIn || !sessionId || !userId) {
+      return;
+    }
+
+    const request = createPropertyRequest(
+      async signal => {
+
+        const token = await getToken();
+
+        if (signal.aborted) {
+          throw new Error('Dashboard request cancelled.');
+        }
+
+        if (!token) {
+          throw new Error('Administrator session unavailable.');
+        }
+
+        return getDashboardSummary(token, { signal });
+      },
+      20000
+    );
+
+    request.promise
+      .then(result => {
+
+        if (request.isCancelled()) return;
+
+        setState({
+          identity,
+          data: result,
+          error: null
+        });
+      })
+      .catch(error => {
+
+        if (request.isCancelled()) return;
+
+        setState({
+          identity,
+          data: null,
+          error: error.message || 'Unable to load dashboard metrics.'
+        });
+      });
+
+    return () => request.cancel();
+
+  }, [identity, getToken, isLoaded, isSignedIn, sessionId, userId]);
+
+  const current =
+    isLoaded &&
+    isSignedIn &&
+    sessionId &&
+    userId &&
+    state?.identity === identity
+      ? state
+      : null;
+
+  const data = current?.data || null;
+
+  const loading = !current;
+
+  const refreshing = loading && revision > 0;
+
+  const error = current?.error || null;
+
+  const summary = data?.summary || {};
 
   const recentEnquiries = data?.recentEnquiries || [];
   const recentProperties = data?.recentProperties || [];
@@ -99,8 +140,17 @@ export default function AdminDashboardPage() {
             Dashboard Overview
           </h1>
           <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.85rem', margin: '0.25rem 0 0 0' }}>
-            Real-time platform metrics, inquiry pipeline, scheduled follow-ups, and inventory status.
+            Property inventory, enquiry pipeline and scheduled follow-ups.
           </p>
+          {data?.asOf && (
+            <p style={{
+              fontSize: '0.75rem',
+              color: 'var(--color-text-muted)',
+              marginTop: '0.35rem'
+            }}>
+              Database reporting time: {data.asOf}
+            </p>
+          )}
         </div>
 
         <button
@@ -216,6 +266,7 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
+      {!error && <>
       {/* KPI Metrics Cards Grid */}
       {loading ? (
         <div
@@ -296,7 +347,17 @@ export default function AdminDashboardPage() {
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
               <span style={{ fontSize: '0.68rem', fontWeight: '700', padding: '0.15rem 0.45rem', borderRadius: '4px', backgroundColor: '#dcfce7', color: '#15803d' }}>
-                {summary.publishedProperties} Published
+                {summary.publishedProperties} Public
+              </span>
+              <span style={{
+                fontSize: '0.68rem',
+                fontWeight: '700',
+                padding: '0.15rem 0.45rem',
+                borderRadius: '4px',
+                backgroundColor: '#fee2e2',
+                color: '#b91c1c'
+              }}>
+                {summary.expiredPublishedProperties} Expired
               </span>
               <span style={{ fontSize: '0.68rem', fontWeight: '700', padding: '0.15rem 0.45rem', borderRadius: '4px', backgroundColor: '#fef8eb', color: '#855302' }}>
                 {summary.draftProperties} Draft
@@ -345,6 +406,16 @@ export default function AdminDashboardPage() {
               <span style={{ fontSize: '0.68rem', fontWeight: '700', padding: '0.15rem 0.45rem', borderRadius: '4px', backgroundColor: '#fef8eb', color: '#855302' }}>
                 {summary.newEnquiries} New
               </span>
+              <span style={{
+                fontSize: '0.68rem',
+                fontWeight: '700',
+                padding: '0.15rem 0.45rem',
+                borderRadius: '4px',
+                backgroundColor: '#e0e7ff',
+                color: '#3730a3'
+              }}>
+                {summary.contactedEnquiries} Contacted
+              </span>
               <span style={{ fontSize: '0.68rem', fontWeight: '700', padding: '0.15rem 0.45rem', borderRadius: '4px', backgroundColor: '#e0f2fe', color: '#0369a1' }}>
                 {summary.inProgressEnquiries} In Progress
               </span>
@@ -366,7 +437,7 @@ export default function AdminDashboardPage() {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
               <span style={{ fontSize: '0.78rem', fontWeight: '700', color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                Published Listings
+                Publicly Published Listings
               </span>
               <div
                 style={{
@@ -389,7 +460,7 @@ export default function AdminDashboardPage() {
             </div>
 
             <div style={{ fontSize: '0.78rem', color: '#16a34a', fontWeight: '600' }}>
-              {summary.propertiesPublishedThisMonth} published this month
+              {summary.propertiesPublishedThisMonth} distinct properties published this month
             </div>
           </div>
 
@@ -428,7 +499,7 @@ export default function AdminDashboardPage() {
             </div>
 
             <div style={{ fontSize: '0.78rem', color: 'var(--color-text-secondary)', fontWeight: '600' }}>
-              Showcased on Home page
+              Eligible for public featured placement
             </div>
           </div>
         </div>
@@ -683,11 +754,13 @@ export default function AdminDashboardPage() {
                   </thead>
                   <tbody>
                     {recentProperties.map((prop) => {
+                      const displayStatus = getDashboardPropertyStatus(prop);
                       const statusStyles = {
+                        expired: { bg: '#fee2e2', text: '#b91c1c' },
                         published: { bg: '#dcfce7', text: '#15803d' },
                         draft: { bg: '#fef8eb', text: '#855302' },
                         archived: { bg: '#f1f5f9', text: '#64748b' },
-                      }[prop.status] || { bg: '#f1f5f9', text: '#64748b' };
+                      }[displayStatus] || { bg: '#f1f5f9', text: '#64748b' };
 
                       return (
                         <tr key={prop.id} style={{ borderBottom: '1px solid var(--color-border)', transition: 'background-color 0.15s' }}>
@@ -699,7 +772,7 @@ export default function AdminDashboardPage() {
                               <span>{prop.location}</span>
                               <span>•</span>
                               <span style={{ textTransform: 'capitalize' }}>{prop.propertyType}</span>
-                              {prop.isFeatured && (
+                              {prop.isFeatured && prop.isPubliclyVisible && (
                                 <span style={{ color: 'var(--color-yellow-hover)', display: 'inline-flex', alignItems: 'center', gap: '0.15rem', fontWeight: '800', fontSize: '0.7rem' }}>
                                   ★ Featured
                                 </span>
@@ -722,7 +795,7 @@ export default function AdminDashboardPage() {
                                 letterSpacing: '0.4px',
                               }}
                             >
-                              {prop.status}
+                              {displayStatus}
                             </span>
                           </td>
                           <td style={{ padding: '0.85rem 1rem', color: '#64748b', fontSize: '0.78rem' }}>
@@ -874,6 +947,8 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       </div>
+      </>}
+
     </div>
   );
 }

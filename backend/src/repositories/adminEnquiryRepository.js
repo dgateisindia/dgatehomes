@@ -1,4 +1,12 @@
+const {
+  createMutationIdentity,
+  claimMutation,
+  completeMutation
+} = require('../utils/adminMutationIdempotency');
+
+const { getAuditRequestId } = require('../utils/requestAuditContext');
 const { pool } = require('../config/db');
+const AppError = require('../utils/appError');
 
 /**
  * Helper to insert an audit record into admin_activity_logs inside an active transaction.
@@ -16,6 +24,7 @@ async function insertAdminAuditLog(connection, {
   await connection.query(
     `
       INSERT INTO admin_activity_logs (
+          request_id,
         clerk_user_id,
         action,
         entity_type,
@@ -24,9 +33,10 @@ async function insertAdminAuditLog(connection, {
         new_values,
         ip_address,
         user_agent
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     [
+        getAuditRequestId(),
       clerkUserId,
       action,
       entityType,
@@ -73,8 +83,8 @@ async function findAdminEnquiries(filters = {}) {
     if (assigned_to === 'unassigned') {
       conditions.push('e.assigned_to_clerk_user_id IS NULL');
     } else {
-      conditions.push('e.assigned_to_clerk_user_id = ?');
-      params.push(assigned_to);
+      conditions.push('e.assigned_to_clerk_user_id = ? AND BINARY e.assigned_to_clerk_user_id = BINARY ?');
+      params.push(assigned_to, assigned_to);
     }
   }
 
@@ -138,7 +148,7 @@ async function findAdminEnquiries(filters = {}) {
       ap.role AS admin_role
     FROM enquiries e
     LEFT JOIN properties p ON e.property_id = p.id
-    LEFT JOIN admin_profiles ap ON e.assigned_to_clerk_user_id = ap.clerk_user_id
+    LEFT JOIN admin_profiles ap ON e.assigned_to_clerk_user_id = ap.clerk_user_id AND BINARY e.assigned_to_clerk_user_id = BINARY ap.clerk_user_id
     ${whereClause}
     ${orderByClause}
     LIMIT ? OFFSET ?
@@ -232,7 +242,7 @@ async function findAdminEnquiryById(enquiryId) {
     FROM enquiries e
     LEFT JOIN properties p ON e.property_id = p.id
     LEFT JOIN property_types pt ON p.property_type_id = pt.id
-    LEFT JOIN admin_profiles ap ON e.assigned_to_clerk_user_id = ap.clerk_user_id
+    LEFT JOIN admin_profiles ap ON e.assigned_to_clerk_user_id = ap.clerk_user_id AND BINARY e.assigned_to_clerk_user_id = BINARY ap.clerk_user_id
     WHERE e.id = ?
     LIMIT 1
   `;
@@ -251,7 +261,7 @@ async function findAdminEnquiryById(enquiryId) {
       ap.display_name AS actor_display_name,
       ap.role AS actor_role
     FROM enquiry_activity ea
-    LEFT JOIN admin_profiles ap ON ea.actor_clerk_user_id = ap.clerk_user_id
+    LEFT JOIN admin_profiles ap ON ea.actor_clerk_user_id = ap.clerk_user_id AND BINARY ea.actor_clerk_user_id = BINARY ap.clerk_user_id
     WHERE ea.enquiry_id = ?
     ORDER BY ea.created_at DESC, ea.id DESC
   `;
@@ -366,10 +376,10 @@ async function findAdminByClerkUserId(clerkUserId) {
         role,
         is_active
       FROM admin_profiles
-      WHERE clerk_user_id = ?
+      WHERE clerk_user_id = ? AND BINARY clerk_user_id = BINARY ?
       LIMIT 1
     `,
-    [clerkUserId]
+    [clerkUserId, clerkUserId]
   );
 
   return rows[0] || null;
@@ -386,10 +396,30 @@ async function findAdminByClerkUserId(clerkUserId) {
  * - write admin_activity_logs (ENQUIRY_STATUS_UPDATE)
  */
 async function updateEnquiryStatusTransaction(enquiryId, newStatus, note, adminContext) {
+  const identity = adminContext.idempotencyKey != null
+    ? createMutationIdentity({
+        actorClerkId: adminContext.clerkUserId,
+        operation: 'enquiry.status',
+        idempotencyKey: adminContext.idempotencyKey,
+        payload: { enquiryId: String(enquiryId), newStatus, note: note ?? null }
+      })
+    : null;
+
   const connection = await pool.getConnection();
 
   try {
     await connection.beginTransaction();
+
+    const claim = identity
+      ? await claimMutation(connection, identity)
+      : { replayed: false };
+
+    if (claim.replayed) {
+      if (claim.receipt.entityType !== "enquiry" ||
+          claim.receipt.entityId !== String(enquiryId)) {
+        throw new Error("Invalid enquiry mutation receipt.");
+      }
+    } else {
 
     const [rows] = await connection.query(
       `
@@ -397,7 +427,8 @@ async function updateEnquiryStatusTransaction(enquiryId, newStatus, note, adminC
           id,
           status,
           first_contacted_at,
-          closed_at
+          closed_at,
+          next_follow_up_at
         FROM enquiries
         WHERE id = ?
         FOR UPDATE
@@ -407,11 +438,14 @@ async function updateEnquiryStatusTransaction(enquiryId, newStatus, note, adminC
 
     const existing = rows[0];
     if (!existing) {
-      await connection.rollback();
-      return null;
+      throw new AppError('Enquiry not found.', 404);
     }
 
     const oldStatus = existing.status;
+
+    if (oldStatus === newStatus) {
+      
+    } else {
 
     // Update enquiry record with conditional timestamp rules
     await connection.query(
@@ -420,18 +454,19 @@ async function updateEnquiryStatusTransaction(enquiryId, newStatus, note, adminC
         SET
           status = ?,
           first_contacted_at = CASE
-            WHEN ? = 'contacted' AND first_contacted_at IS NULL THEN NOW()
+            WHEN ? IN ('contacted', 'in_progress') AND first_contacted_at IS NULL THEN NOW()
             ELSE first_contacted_at
           END,
           closed_at = CASE
-            WHEN ? = 'closed' THEN NOW()
+            WHEN ? = 'closed' THEN COALESCE(closed_at, NOW())
             WHEN ? <> 'closed' THEN NULL
             ELSE closed_at
           END,
+          next_follow_up_at = CASE WHEN ? = 'closed' THEN NULL ELSE next_follow_up_at END,
           last_activity_at = NOW()
         WHERE id = ?
       `,
-      [newStatus, newStatus, newStatus, newStatus, enquiryId]
+      [newStatus, newStatus, newStatus, newStatus, newStatus, enquiryId]
     );
 
     // Determine activity_type: 'closed' when closing, 'status_changed' otherwise
@@ -472,6 +507,16 @@ async function updateEnquiryStatusTransaction(enquiryId, newStatus, note, adminC
       userAgent: adminContext.userAgent,
     });
 
+    
+    }
+      if (identity) {
+        await completeMutation(connection, identity, {
+          entityId: String(enquiryId),
+          entityType: "enquiry"
+        });
+      }
+    }
+
     await connection.commit();
   } catch (error) {
     await connection.rollback();
@@ -487,10 +532,30 @@ async function updateEnquiryStatusTransaction(enquiryId, newStatus, note, adminC
  * Assigns an enquiry to an active admin inside a MySQL transaction.
  */
 async function assignEnquiryTransaction(enquiryId, targetAdmin, note, adminContext) {
+  const identity = adminContext.idempotencyKey != null
+    ? createMutationIdentity({
+        actorClerkId: adminContext.clerkUserId,
+        operation: 'enquiry.assign',
+        idempotencyKey: adminContext.idempotencyKey,
+        payload: { enquiryId: String(enquiryId), targetClerkUserId: targetAdmin.clerk_user_id, note: note ?? null }
+      })
+    : null;
+
   const connection = await pool.getConnection();
 
   try {
     await connection.beginTransaction();
+
+    const claim = identity
+      ? await claimMutation(connection, identity)
+      : { replayed: false };
+
+    if (claim.replayed) {
+      if (claim.receipt.entityType !== "enquiry" ||
+          claim.receipt.entityId !== String(enquiryId)) {
+        throw new Error("Invalid enquiry mutation receipt.");
+      }
+    } else {
 
     const [rows] = await connection.query(
       `
@@ -504,12 +569,32 @@ async function assignEnquiryTransaction(enquiryId, targetAdmin, note, adminConte
 
     const existing = rows[0];
     if (!existing) {
-      await connection.rollback();
-      return null;
+      throw new AppError('Enquiry not found.', 404);
     }
+
+    const [activeTargets] = await connection.query(
+      'SELECT clerk_user_id, display_name, is_active ' +
+      'FROM admin_profiles WHERE clerk_user_id = ? ' +
+      'AND BINARY clerk_user_id = BINARY ? ' +
+      'AND is_active = 1 FOR UPDATE',
+      [targetAdmin.clerk_user_id, targetAdmin.clerk_user_id]
+    );
+
+    if (!activeTargets.length) {
+      throw new AppError(
+        'The specified administrator is unavailable or inactive.',
+        400
+      );
+    }
+
+    targetAdmin = activeTargets[0];
 
     const previousAssignee = existing.assigned_to_clerk_user_id || null;
     const newAssignee = targetAdmin.clerk_user_id;
+
+    if (previousAssignee === newAssignee && !note) {
+      
+    } else {
 
     await connection.query(
       `
@@ -551,6 +636,16 @@ async function assignEnquiryTransaction(enquiryId, targetAdmin, note, adminConte
       userAgent: adminContext.userAgent,
     });
 
+    
+    }
+      if (identity) {
+        await completeMutation(connection, identity, {
+          entityId: String(enquiryId),
+          entityType: "enquiry"
+        });
+      }
+    }
+
     await connection.commit();
   } catch (error) {
     await connection.rollback();
@@ -566,14 +661,34 @@ async function assignEnquiryTransaction(enquiryId, targetAdmin, note, adminConte
  * Schedules a follow-up for an enquiry inside a MySQL transaction.
  */
 async function addFollowUpTransaction(enquiryId, nextFollowUpMysqlDatetime, note, adminContext) {
+  const identity = adminContext.idempotencyKey != null
+    ? createMutationIdentity({
+        actorClerkId: adminContext.clerkUserId,
+        operation: 'enquiry.follow_up',
+        idempotencyKey: adminContext.idempotencyKey,
+        payload: { enquiryId: String(enquiryId), nextFollowUpMysqlDatetime, note: note ?? null }
+      })
+    : null;
+
   const connection = await pool.getConnection();
 
   try {
     await connection.beginTransaction();
 
+    const claim = identity
+      ? await claimMutation(connection, identity)
+      : { replayed: false };
+
+    if (claim.replayed) {
+      if (claim.receipt.entityType !== "enquiry" ||
+          claim.receipt.entityId !== String(enquiryId)) {
+        throw new Error("Invalid enquiry mutation receipt.");
+      }
+    } else {
+
     const [rows] = await connection.query(
       `
-        SELECT id, next_follow_up_at
+        SELECT id, status, next_follow_up_at
         FROM enquiries
         WHERE id = ?
         FOR UPDATE
@@ -583,8 +698,14 @@ async function addFollowUpTransaction(enquiryId, nextFollowUpMysqlDatetime, note
 
     const existing = rows[0];
     if (!existing) {
-      await connection.rollback();
-      return null;
+      throw new AppError('Enquiry not found.', 404);
+    }
+
+    if (existing.status === 'closed') {
+      throw new AppError(
+        'Reopen this enquiry before scheduling a follow-up.',
+        409
+      );
     }
 
     const previousFollowUp = existing.next_follow_up_at || null;
@@ -630,6 +751,15 @@ async function addFollowUpTransaction(enquiryId, nextFollowUpMysqlDatetime, note
       userAgent: adminContext.userAgent,
     });
 
+    
+      if (identity) {
+        await completeMutation(connection, identity, {
+          entityId: String(enquiryId),
+          entityType: "enquiry"
+        });
+      }
+    }
+
     await connection.commit();
   } catch (error) {
     await connection.rollback();
@@ -645,10 +775,30 @@ async function addFollowUpTransaction(enquiryId, nextFollowUpMysqlDatetime, note
  * Adds a note to an enquiry inside a MySQL transaction.
  */
 async function addNoteTransaction(enquiryId, note, adminContext) {
+  const identity = adminContext.idempotencyKey != null
+    ? createMutationIdentity({
+        actorClerkId: adminContext.clerkUserId,
+        operation: 'enquiry.note',
+        idempotencyKey: adminContext.idempotencyKey,
+        payload: { enquiryId: String(enquiryId), note }
+      })
+    : null;
+
   const connection = await pool.getConnection();
 
   try {
     await connection.beginTransaction();
+
+    const claim = identity
+      ? await claimMutation(connection, identity)
+      : { replayed: false };
+
+    if (claim.replayed) {
+      if (claim.receipt.entityType !== "enquiry" ||
+          claim.receipt.entityId !== String(enquiryId)) {
+        throw new Error("Invalid enquiry mutation receipt.");
+      }
+    } else {
 
     const [rows] = await connection.query(
       `
@@ -662,8 +812,7 @@ async function addNoteTransaction(enquiryId, note, adminContext) {
 
     const existing = rows[0];
     if (!existing) {
-      await connection.rollback();
-      return null;
+      throw new AppError('Enquiry not found.', 404);
     }
 
     await connection.query(
@@ -696,6 +845,15 @@ async function addNoteTransaction(enquiryId, note, adminContext) {
       ipAddress: adminContext.ipAddress,
       userAgent: adminContext.userAgent,
     });
+
+    
+      if (identity) {
+        await completeMutation(connection, identity, {
+          entityId: String(enquiryId),
+          entityType: "enquiry"
+        });
+      }
+    }
 
     await connection.commit();
   } catch (error) {

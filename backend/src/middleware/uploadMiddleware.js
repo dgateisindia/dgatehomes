@@ -20,6 +20,9 @@ const multerUpload = multer({
   limits: {
     fileSize: MAX_FILE_SIZE_BYTES,
     files: MAX_FILES_PER_REQUEST,
+    fields: 10,
+    fieldSize: 64 * 1024,
+    parts: 20,
   },
   fileFilter: (req, file, cb) => {
     const mime = (file.mimetype || '').toLowerCase();

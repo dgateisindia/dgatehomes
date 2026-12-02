@@ -29,13 +29,13 @@ async function getSecurityEvents(filters = {}) {
   }
 
   if (filters.clerkUserId && String(filters.clerkUserId).trim()) {
-    whereClauses.push('s.clerk_user_id = ?');
+    whereClauses.push('BINARY s.clerk_user_id = BINARY ?');
     params.push(String(filters.clerkUserId).trim());
   }
 
   if (filters.requestId && String(filters.requestId).trim()) {
-    whereClauses.push('s.request_id LIKE ?');
-    params.push(`%${String(filters.requestId).trim()}%`);
+    whereClauses.push('LOCATE(BINARY ?, BINARY s.request_id) > 0');
+    params.push(filters.requestId);
   }
 
   if (filters.startDate && String(filters.startDate).trim()) {
@@ -44,8 +44,8 @@ async function getSecurityEvents(filters = {}) {
   }
 
   if (filters.endDate && String(filters.endDate).trim()) {
-    whereClauses.push('s.created_at <= ?');
-    params.push(`${String(filters.endDate).trim()} 23:59:59`);
+    whereClauses.push('s.created_at < DATE_ADD(?, INTERVAL 1 DAY)');
+    params.push(filters.endDate);
   }
 
   const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
@@ -81,7 +81,7 @@ async function getSecurityEvents(filters = {}) {
       ap.display_name AS admin_display_name,
       ap.role AS admin_role
     FROM security_events s
-    LEFT JOIN admin_profiles ap ON s.clerk_user_id = ap.clerk_user_id
+    LEFT JOIN admin_profiles ap ON BINARY s.clerk_user_id = BINARY ap.clerk_user_id
     ${whereSql}
     ORDER BY s.created_at DESC, s.id DESC
     LIMIT ? OFFSET ?

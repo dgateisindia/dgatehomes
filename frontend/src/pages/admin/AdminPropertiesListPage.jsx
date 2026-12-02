@@ -1,3 +1,4 @@
+import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
@@ -28,6 +29,7 @@ import PrimaryButton from '../../components/common/PrimaryButton';
 
 export default function AdminPropertiesListPage() {
   const { getToken } = useAuth();
+  const guardAdminMutation = useAdminMutationGuard();
   const { propertyTypes } = usePropertyTypes();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -132,7 +134,7 @@ export default function AdminPropertiesListPage() {
     });
   };
 
-  const handleStatusChange = async (property, newStatus) => {
+  const handleStatusChange = guardAdminMutation(async (property, newStatus) => {
     try {
       setActionLoadingId(property.id);
       setBannerMessage(null);
@@ -141,7 +143,8 @@ export default function AdminPropertiesListPage() {
         token,
         property.id,
         newStatus,
-        `Status changed to ${newStatus} from admin property list`
+        `Status changed to ${newStatus} from admin property list`,
+        property.row_version
       );
 
       setBannerMessage({
@@ -157,7 +160,7 @@ export default function AdminPropertiesListPage() {
     } finally {
       setActionLoadingId(null);
     }
-  };
+  });
 
   const hasActiveFilters = Boolean(
     filters.search ||

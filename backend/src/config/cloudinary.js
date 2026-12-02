@@ -1,6 +1,8 @@
+const { mapCloudinaryError } = require('../utils/cloudinaryErrorMapper');
 const cloudinary = require('cloudinary').v2;
 const config = require('./env');
 const AppError = require('../utils/appError');
+const { validateVideoIdentity } = require('../utils/videoAssetValidator');
 
 /**
  * Configure Cloudinary Node SDK using credentials from environment variables.
@@ -62,7 +64,7 @@ function validateCloudinaryConfig() {
  * @param {string} folder - Target folder (e.g. 'dgate-homes/properties/12')
  * @returns {Promise<{ secure_url: string, public_id: string, width: number|null, height: number|null }>}
  */
-function uploadBufferToCloudinary(buffer, folder) {
+function uploadBufferToCloudinary(buffer, folder, publicId = null) {
   if (!isCloudinaryConfigured()) {
     return Promise.reject(
       new AppError(
@@ -75,15 +77,17 @@ function uploadBufferToCloudinary(buffer, folder) {
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
       {
-        folder,
+        ...(publicId
+          ? {
+              public_id: publicId,
+              overwrite: false
+            }
+          : { folder }),
         resource_type: 'image',
       },
       (error, result) => {
         if (error) {
-          console.error('[Cloudinary] Upload error:', error.message);
-          return reject(
-            new AppError('Failed to upload image to media storage.', 502)
-          );
+          return reject(mapCloudinaryError(error, 'upload'));
         }
         return resolve({
           secure_url: result.secure_url,
@@ -123,8 +127,7 @@ async function deleteFromCloudinary(publicId) {
     });
     return res;
   } catch (error) {
-    console.error('[Cloudinary] Delete error:', error.message);
-    throw new AppError('Failed to delete image from media storage.', 502);
+    throw mapCloudinaryError(error, 'delete');
   }
 }
 
@@ -135,7 +138,7 @@ async function deleteFromCloudinary(publicId) {
  * @param {number|string} propertyId
  * @returns {{ signature: string, timestamp: number, apiKey: string, cloudName: string, folder: string, resourceType: string }}
  */
-function createSignedVideoUploadParams(propertyId) {
+function createSignedVideoUploadParams(propertyId, reservedPublicId) {
   if (!isCloudinaryConfigured()) {
     throw new AppError(
       'Media storage service (Cloudinary) is not configured on the server.',
@@ -147,8 +150,11 @@ function createSignedVideoUploadParams(propertyId) {
   const timestamp = Math.round(new Date().getTime() / 1000);
 
   // Parameters to sign
+  validateVideoIdentity(reservedPublicId, folder);
+
   const paramsToSign = {
-    folder,
+    public_id: reservedPublicId,
+    overwrite: false,
     timestamp,
   };
 
@@ -162,7 +168,8 @@ function createSignedVideoUploadParams(propertyId) {
     timestamp,
     apiKey: config.cloudinary.apiKey,
     cloudName: config.cloudinary.cloudName,
-    folder,
+    publicId: reservedPublicId,
+    overwrite: false,
     resourceType: 'video',
   };
 }
@@ -176,6 +183,8 @@ function createSignedVideoUploadParams(propertyId) {
  * @returns {Promise<{ public_id: string, secure_url: string, duration: number, bytes: number, width: number, height: number, format: string }>}
  */
 async function verifyCloudinaryVideoAsset(publicId, expectedFolder) {
+  validateVideoIdentity(publicId, expectedFolder);
+
   if (!publicId) {
     throw new AppError('Cloudinary public_id is required', 400);
   }
@@ -192,7 +201,11 @@ async function verifyCloudinaryVideoAsset(publicId, expectedFolder) {
       resource_type: 'video',
     });
 
-    if (expectedFolder && !details.public_id.startsWith(expectedFolder)) {
+    if (
+      details.public_id !== publicId ||
+      details.resource_type !== 'video' ||
+      !details.public_id.startsWith(expectedFolder + '/')
+    ) {
       throw new AppError('Uploaded video asset folder mismatch', 400);
     }
 
@@ -207,11 +220,7 @@ async function verifyCloudinaryVideoAsset(publicId, expectedFolder) {
     };
   } catch (error) {
     if (error instanceof AppError) throw error;
-    console.error('[Cloudinary] Video verification error:', error.message);
-    throw new AppError(
-      'Failed to verify uploaded video asset with media storage.',
-      400
-    );
+    throw mapCloudinaryError(error, 'verify');
   }
 }
 
@@ -272,8 +281,7 @@ async function deleteVideoFromCloudinary(publicId) {
     });
     return res;
   } catch (error) {
-    console.error('[Cloudinary] Video delete error:', error.message);
-    throw new AppError('Failed to delete video from media storage.', 502);
+    throw mapCloudinaryError(error, 'delete');
   }
 }
 

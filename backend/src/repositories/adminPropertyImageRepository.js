@@ -1,4 +1,22 @@
+const { claimMutation, completeMutation } = require('../utils/adminMutationIdempotency');
+const { findCompletedMutation } = require('../utils/completedMutationLookup');
+const { getAuditRequestId } = require('../utils/requestAuditContext');
 const { pool } = require('../config/db');
+const { enqueueImageDeletion } = require('./mediaCleanupRepository');
+const mediaUploadRegistryRepository = require('./mediaUploadRegistryRepository');
+const AppError = require('../utils/appError');
+const config = require('../config/env');
+
+async function lockImageProperty(connection, propertyId) {
+  const [rows] = await connection.query(
+    'SELECT id FROM properties WHERE id = ? AND deleted_at IS NULL FOR UPDATE',
+    [propertyId]
+  );
+
+  if (!rows.length) {
+    throw new AppError('Property not found', 404);
+  }
+}
 
 /**
  * Formats a property_images row for safe API output (omits internal cloudinary_public_id).
@@ -21,8 +39,8 @@ function sanitizeImageRow(row) {
 /**
  * Verifies a non-deleted property exists by ID.
  */
-async function findActivePropertyById(propertyId) {
-  const [rows] = await pool.query(
+async function findActivePropertyById(propertyId, executor = pool) {
+  const [rows] = await executor.query(
     'SELECT id, title, slug FROM properties WHERE id = ? AND deleted_at IS NULL LIMIT 1',
     [propertyId]
   );
@@ -32,8 +50,8 @@ async function findActivePropertyById(propertyId) {
 /**
  * Retrieves all images for a property ordered by is_cover DESC, sort_order ASC, id ASC.
  */
-async function findImagesByPropertyId(propertyId) {
-  const [rows] = await pool.query(
+async function findImagesByPropertyId(propertyId, executor = pool) {
+  const [rows] = await executor.query(
     `
       SELECT
         id,
@@ -58,8 +76,8 @@ async function findImagesByPropertyId(propertyId) {
 /**
  * Retrieves a single image record (including internal cloudinary_public_id) and verifies it belongs to propertyId.
  */
-async function findImageByIdAndPropertyId(imageId, propertyId) {
-  const [rows] = await pool.query(
+async function findImageByIdAndPropertyId(imageId, propertyId, executor = pool) {
+  const [rows] = await executor.query(
     `
       SELECT
         id,
@@ -86,11 +104,12 @@ async function findImageByIdAndPropertyId(imageId, propertyId) {
  * Inserts newly uploaded Cloudinary assets into property_images in a single transaction.
  * Automatically promotes the first uploaded image to cover if the property has no cover image.
  */
-async function insertPropertyImagesTransaction(propertyId, uploadedAssets, adminContext) {
+async function insertPropertyImagesTransaction(propertyId, uploadedAssets, adminContext, mutationIdentity = null) {
   const connection = await pool.getConnection();
 
   try {
     await connection.beginTransaction();
+    await lockImageProperty(connection, propertyId);
 
     // Lock existing property images to compute sort_order and cover status safely
     const [statsRows] = await connection.query(
@@ -107,6 +126,17 @@ async function insertPropertyImagesTransaction(propertyId, uploadedAssets, admin
     );
 
     const stats = statsRows[0] || { totalCount: 0, maxSortOrder: 0, coverCount: 0 };
+    const maxImages = config.media?.maxImagesPerProperty || 20;
+
+    if (
+      Number(stats.totalCount) + uploadedAssets.length > maxImages
+    ) {
+      throw new AppError(
+        'Maximum images per property exceeded',
+        400
+      );
+    }
+
     const startSortOrder = Number(stats.maxSortOrder) + 1;
     const hasExistingCover = Number(stats.coverCount) > 0;
 
@@ -144,6 +174,12 @@ async function insertPropertyImagesTransaction(propertyId, uploadedAssets, admin
         ]
       );
 
+      await mediaUploadRegistryRepository.attachImageUpload(
+        connection,
+        propertyId,
+        asset
+      );
+
       insertedIds.push(res.insertId);
     }
 
@@ -151,6 +187,7 @@ async function insertPropertyImagesTransaction(propertyId, uploadedAssets, admin
     await connection.query(
       `
         INSERT INTO admin_activity_logs (
+          request_id,
           clerk_user_id,
           action,
           entity_type,
@@ -159,9 +196,10 @@ async function insertPropertyImagesTransaction(propertyId, uploadedAssets, admin
           new_values,
           ip_address,
           user_agent
-        ) VALUES (?, 'IMAGE_UPLOAD', 'property', ?, NULL, ?, ?, ?)
+        ) VALUES (?, ?, 'IMAGE_UPLOAD', 'property', ?, NULL, ?, ?, ?)
       `,
       [
+        getAuditRequestId(),
         adminContext.clerkUserId,
         propertyId,
         JSON.stringify({
@@ -173,6 +211,13 @@ async function insertPropertyImagesTransaction(propertyId, uploadedAssets, admin
         adminContext.userAgent || null,
       ]
     );
+
+    if (mutationIdentity) {
+      await completeMutation(connection, mutationIdentity, {
+        entityId: String(propertyId),
+        entityType: "property_image"
+      });
+    }
 
     await connection.commit();
     return insertedIds;
@@ -187,11 +232,13 @@ async function insertPropertyImagesTransaction(propertyId, uploadedAssets, admin
 /**
  * Sets a specific image as the single cover image for a property inside a MySQL transaction.
  */
-async function setCoverImageTransaction(propertyId, imageId, adminContext) {
-  const connection = await pool.getConnection();
+async function setCoverImageTransaction(propertyId, imageId, adminContext, callerConnection = null) {
+  const ownsTransaction = callerConnection == null;
+  const connection = callerConnection || await pool.getConnection();
 
   try {
-    await connection.beginTransaction();
+    if (ownsTransaction) await connection.beginTransaction();
+    await lockImageProperty(connection, propertyId);
 
     // Verify target image belongs to propertyId
     const [targetRows] = await connection.query(
@@ -200,8 +247,7 @@ async function setCoverImageTransaction(propertyId, imageId, adminContext) {
     );
 
     if (targetRows.length === 0) {
-      await connection.rollback();
-      return false;
+      throw new AppError('Image not found for this property', 404);
     }
 
     // Find old cover image for audit logging
@@ -227,6 +273,7 @@ async function setCoverImageTransaction(propertyId, imageId, adminContext) {
     await connection.query(
       `
         INSERT INTO admin_activity_logs (
+          request_id,
           clerk_user_id,
           action,
           entity_type,
@@ -235,9 +282,10 @@ async function setCoverImageTransaction(propertyId, imageId, adminContext) {
           new_values,
           ip_address,
           user_agent
-        ) VALUES (?, 'IMAGE_SET_COVER', 'property', ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, 'IMAGE_SET_COVER', 'property', ?, ?, ?, ?, ?)
       `,
       [
+        getAuditRequestId(),
         adminContext.clerkUserId,
         propertyId,
         JSON.stringify({ cover_image_id: oldCoverId }),
@@ -247,31 +295,47 @@ async function setCoverImageTransaction(propertyId, imageId, adminContext) {
       ]
     );
 
-    await connection.commit();
+    if (ownsTransaction) await connection.commit();
     return true;
   } catch (error) {
-    await connection.rollback();
+    if (ownsTransaction) await connection.rollback();
     throw error;
   } finally {
-    connection.release();
+    if (ownsTransaction) connection.release();
   }
 }
 
 /**
  * Reorders images for a property in a single MySQL transaction.
  */
-async function reorderImagesTransaction(propertyId, orderedItems, adminContext) {
-  const connection = await pool.getConnection();
+async function reorderImagesTransaction(propertyId, orderedItems, adminContext, callerConnection = null) {
+  const ownsTransaction = callerConnection == null;
+  const connection = callerConnection || await pool.getConnection();
 
   try {
-    await connection.beginTransaction();
+    if (ownsTransaction) await connection.beginTransaction();
+    await lockImageProperty(connection, propertyId);
 
     const [existingRows] = await connection.query(
       'SELECT id, sort_order FROM property_images WHERE property_id = ? FOR UPDATE',
       [propertyId]
     );
 
-    const existingIdSet = new Set(existingRows.map((r) => Number(r.id)));
+    const existingIdSet = new Set(
+      existingRows.map((r) => Number(r.id))
+    );
+
+    if (
+      orderedItems.length !== existingRows.length ||
+      new Set(
+        orderedItems.map((item) => Number(item.id))
+      ).size !== existingRows.length
+    ) {
+      throw new AppError(
+        'Image reorder must contain every current image exactly once',
+        409
+      );
+    }
     for (const item of orderedItems) {
       if (!existingIdSet.has(Number(item.id))) {
         const notOwnedErr = new Error(
@@ -299,6 +363,7 @@ async function reorderImagesTransaction(propertyId, orderedItems, adminContext) 
     await connection.query(
       `
         INSERT INTO admin_activity_logs (
+          request_id,
           clerk_user_id,
           action,
           entity_type,
@@ -307,9 +372,10 @@ async function reorderImagesTransaction(propertyId, orderedItems, adminContext) 
           new_values,
           ip_address,
           user_agent
-        ) VALUES (?, 'IMAGE_REORDER', 'property', ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, 'IMAGE_REORDER', 'property', ?, ?, ?, ?, ?)
       `,
       [
+        getAuditRequestId(),
         adminContext.clerkUserId,
         propertyId,
         JSON.stringify({ images: oldOrderSnapshot }),
@@ -319,13 +385,13 @@ async function reorderImagesTransaction(propertyId, orderedItems, adminContext) 
       ]
     );
 
-    await connection.commit();
+    if (ownsTransaction) await connection.commit();
     return true;
   } catch (error) {
-    await connection.rollback();
+    if (ownsTransaction) await connection.rollback();
     throw error;
   } finally {
-    connection.release();
+    if (ownsTransaction) connection.release();
   }
 }
 
@@ -337,12 +403,26 @@ async function updateImageMetadataTransaction(
   imageId,
   { caption, alt_text },
   existingImage,
-  adminContext
+  adminContext, callerConnection = null
 ) {
-  const connection = await pool.getConnection();
+  const ownsTransaction = callerConnection == null;
+  const connection = callerConnection || await pool.getConnection();
 
   try {
-    await connection.beginTransaction();
+    if (ownsTransaction) await connection.beginTransaction();
+    await lockImageProperty(connection, propertyId);
+
+    const [currentImages] = await connection.query(
+      'SELECT id, caption, alt_text FROM property_images ' +
+      'WHERE id = ? AND property_id = ? FOR UPDATE',
+      [imageId, propertyId]
+    );
+
+    if (!currentImages.length) {
+      throw new AppError("Image not found for this property", 404);
+    }
+
+    existingImage = currentImages[0];
 
     await connection.query(
       `
@@ -357,6 +437,7 @@ async function updateImageMetadataTransaction(
     await connection.query(
       `
         INSERT INTO admin_activity_logs (
+          request_id,
           clerk_user_id,
           action,
           entity_type,
@@ -365,9 +446,10 @@ async function updateImageMetadataTransaction(
           new_values,
           ip_address,
           user_agent
-        ) VALUES (?, 'IMAGE_METADATA_UPDATE', 'property', ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, 'IMAGE_METADATA_UPDATE', 'property', ?, ?, ?, ?, ?)
       `,
       [
+        getAuditRequestId(),
         adminContext.clerkUserId,
         propertyId,
         JSON.stringify({
@@ -385,13 +467,13 @@ async function updateImageMetadataTransaction(
       ]
     );
 
-    await connection.commit();
+    if (ownsTransaction) await connection.commit();
     return true;
   } catch (error) {
-    await connection.rollback();
+    if (ownsTransaction) await connection.rollback();
     throw error;
   } finally {
-    connection.release();
+    if (ownsTransaction) connection.release();
   }
 }
 
@@ -399,11 +481,27 @@ async function updateImageMetadataTransaction(
  * Deletes an image row from MySQL and promotes the lowest sort_order remaining image
  * as the new cover if the deleted image was the cover image.
  */
-async function deleteImageTransaction(propertyId, imageToDelete, adminContext) {
-  const connection = await pool.getConnection();
+async function deleteImageTransaction(propertyId, imageToDelete, adminContext, callerConnection = null) {
+  const ownsTransaction = callerConnection == null;
+  const connection = callerConnection || await pool.getConnection();
 
   try {
-    await connection.beginTransaction();
+    if (ownsTransaction) await connection.beginTransaction();
+    await lockImageProperty(connection, propertyId);
+
+    const [currentRows] = await connection.query(
+      'SELECT id, is_cover, image_url, cloudinary_public_id FROM property_images WHERE id = ? AND property_id = ? FOR UPDATE',
+      [imageToDelete.id, propertyId]
+    );
+
+    if (!currentRows.length) {
+      throw new AppError(
+        'Image not found for this property',
+        404
+      );
+    }
+
+    imageToDelete = currentRows[0];
 
     await connection.query(
       'DELETE FROM property_images WHERE id = ? AND property_id = ?',
@@ -439,6 +537,7 @@ async function deleteImageTransaction(propertyId, imageToDelete, adminContext) {
     await connection.query(
       `
         INSERT INTO admin_activity_logs (
+          request_id,
           clerk_user_id,
           action,
           entity_type,
@@ -447,9 +546,10 @@ async function deleteImageTransaction(propertyId, imageToDelete, adminContext) {
           new_values,
           ip_address,
           user_agent
-        ) VALUES (?, 'IMAGE_DELETE', 'property', ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, 'IMAGE_DELETE', 'property', ?, ?, ?, ?, ?)
       `,
       [
+        getAuditRequestId(),
         adminContext.clerkUserId,
         propertyId,
         JSON.stringify({
@@ -465,13 +565,20 @@ async function deleteImageTransaction(propertyId, imageToDelete, adminContext) {
       ]
     );
 
-    await connection.commit();
+    // Remove database reference and queue cleanup atomically.
+    await enqueueImageDeletion(
+      connection,
+      propertyId,
+      imageToDelete
+    );
+
+    if (ownsTransaction) await connection.commit();
     return { newCoverImageId };
   } catch (error) {
-    await connection.rollback();
+    if (ownsTransaction) await connection.rollback();
     throw error;
   } finally {
-    connection.release();
+    if (ownsTransaction) connection.release();
   }
 }
 
@@ -486,7 +593,50 @@ async function countImagesByPropertyId(propertyId) {
   return Number(rows[0]?.total || 0);
 }
 
+function verifyImageUploadReceipt(receipt, propertyId) {
+  if (!receipt ||
+      receipt.entityType !== "property_image" ||
+      receipt.entityId !== String(propertyId)) {
+    throw new Error("Invalid image upload receipt.");
+  }
+}
+
+async function findCompletedImageUpload(identity, propertyId) {
+  const receipt = await findCompletedMutation(pool, identity);
+
+  if (receipt) {
+    verifyImageUploadReceipt(receipt, propertyId);
+  }
+
+  return receipt;
+}
+
+async function beginImageUploadMutation(identity, propertyId) {
+  const connection = await pool.getConnection();
+
+  try {
+    await connection.beginTransaction();
+
+    const claim = await claimMutation(connection, identity);
+
+    if (claim.replayed) {
+      verifyImageUploadReceipt(claim.receipt, propertyId);
+    }
+
+    await connection.commit();
+
+    return claim;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
 module.exports = {
+  findCompletedImageUpload,
+  beginImageUploadMutation,
   sanitizeImageRow,
   findActivePropertyById,
   findImagesByPropertyId,

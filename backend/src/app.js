@@ -1,31 +1,42 @@
+const { resolveTrustedProxy, stripUntrustedForwardingHeaders } = require('./config/trustedProxy');
+const { requestAuditContext } = require('./utils/requestAuditContext');
 const express = require('express');
 const cors = require('cors');
 const config = require('./config/env');
 const requestLogger = require('./middleware/requestLogger');
-const rateLimiter = require('./middleware/rateLimiter');
+const { rateLimiter, adminLimiter } = require('./middleware/rateLimiter');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 const apiRoutes = require('./routes');
 
-const crypto = require('crypto');
+const {
+  requestIdMiddleware,
+  createSecurityHeaders,
+  withRequestIdCors
+} = require('./middleware/httpSecurity');
 const app = express();
+app.set('trust proxy', resolveTrustedProxy(process.env.TRUSTED_PROXY_IPS));
+app.use(stripUntrustedForwardingHeaders);
 
-// Request ID assignment middleware
-app.use((req, res, next) => {
-  const reqId = req.headers['x-request-id'] || `req_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-  req.id = reqId;
-  req.headers['x-request-id'] = reqId;
-  res.setHeader('X-Request-Id', reqId);
-  next();
-});
+// Disable Express fingerprint header
+app.disable('x-powered-by');
+
+// Security headers and request ID assignment
+app.use(requestIdMiddleware);
+app.use(requestAuditContext);
+app.use(createSecurityHeaders(config.nodeEnv));
 
 // Security & request parsing middleware
-app.use(cors(config.cors));
+app.use(cors(withRequestIdCors(config.cors)));
+app.use(requestLogger);
+app.use('/api/admin', adminLimiter);
+app.use(rateLimiter);
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // Rate limiting & logging middleware
-app.use(rateLimiter);
-app.use(requestLogger);
+
+
 
 // Mount API routes
 app.use('/api', apiRoutes);

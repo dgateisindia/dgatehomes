@@ -1,12 +1,21 @@
+const { readMutationKey } = require('../utils/adminMutationRequest');
 const adminPropertyVideoService = require('../services/adminPropertyVideoService');
 
 function buildAdminContext(req) {
+
   return {
-    actorClerkId: req.auth?.userId || req.adminUser?.clerk_id || null,
-    ipAddress: req.ip || req.headers['x-forwarded-for'] || null,
-    userAgent: req.headers['user-agent'] || null,
+    actorClerkId: req.admin?.clerkUserId || null,
+    idempotencyKey: readMutationKey(req),
+    ipAddress: req.ip
+      ? String(req.ip).slice(0, 45)
+      : null,
+    userAgent: req.headers['user-agent']
+      ? String(req.headers['user-agent']).slice(0, 500)
+      : null,
   };
+
 }
+
 
 async function getVideoUploadSignature(req, res, next) {
   try {

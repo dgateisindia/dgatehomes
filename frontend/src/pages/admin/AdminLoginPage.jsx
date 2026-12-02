@@ -1,3 +1,4 @@
+import AdminAccountChooser from '../../components/admin/AdminAccountChooser';
 import React from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { SignIn, useAuth } from '@clerk/clerk-react';
@@ -109,8 +110,22 @@ function AdminLoginInner() {
   }
 
   // If already signed in, redirect directly to admin portal
-  if (isLoaded && isSignedIn) {
-    return <Navigate to="/admin" replace />;
+  if (!isLoaded) {
+    return (
+      <div style={{
+        minHeight: '100vh',
+        display: 'grid',
+        placeItems: 'center',
+        background: 'var(--color-brand-navy)',
+        color: '#ffffff'
+      }}>
+        Loading sign-in session...
+      </div>
+    );
+  }
+
+  if (isSignedIn) {
+    return <AdminAccountChooser />;
   }
 
   return (

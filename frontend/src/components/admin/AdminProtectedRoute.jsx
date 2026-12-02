@@ -67,24 +67,19 @@ function ClerkNotConfiguredCard() {
 }
 
 function AdminProtectedInner({ children }) {
-  // Allow local development preview via ?dev_preview=true
-  if (
-    import.meta.env.DEV &&
-    typeof window !== 'undefined' &&
-    window.location.search.includes('dev_preview=true')
-  ) {
-    const mockProfile = {
-      id: 1,
-      email: 'admin@dgatehomes.com',
-      role: 'super_admin',
-      first_name: 'Admin',
-      last_name: 'User',
-      is_active: 1,
-    };
-    return typeof children === 'function' ? children({ adminProfile: mockProfile }) : children;
-  }
-
-  const { isLoaded, isSignedIn, loading, authorized, forbidden, error, adminProfile, signOut } = useAdminAuth();
+  const {
+    isLoaded,
+    isSignedIn,
+    loading,
+    authorized,
+    forbidden,
+    error,
+    adminProfile,
+    signOut,
+    status,
+    refetch,
+    sessionId
+  } = useAdminAuth();
 
   // 1. Initial authentication loading state
   if (!isLoaded || loading) {
@@ -110,7 +105,7 @@ function AdminProtectedInner({ children }) {
   }
 
   // 3. User authenticated with Clerk, but not authorized in MySQL admin_profiles or inactive (HTTP 403)
-  if (forbidden || (!authorized && error)) {
+  if (!authorized || !adminProfile) {
     return (
       <Container style={{ paddingTop: '5rem', paddingBottom: '5rem' }}>
         <div
@@ -142,11 +137,19 @@ function AdminProtectedInner({ children }) {
           </div>
 
           <h2 style={{ fontSize: '1.45rem', fontWeight: '800', color: 'var(--color-black-heading)', marginBottom: '0.75rem' }}>
-            Access Denied
-          </h2>
+    {forbidden
+      ? 'Access Denied'
+      : status === 'expired'
+        ? 'Session Expired'
+        : 'Authorization Unavailable'}
+  </h2>
 
           <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.95rem', lineHeight: '1.6', marginBottom: '1.5rem' }}>
-            Your account is authenticated via Clerk, but you do not have an active administrator profile in the Dgate Homes database.
+            {forbidden
+    ? 'Your account does not have an active administrator profile.'
+    : status === 'expired'
+      ? 'Your session is no longer valid. Please sign in again.'
+      : 'Administrator access could not be verified. Please retry.'}
           </p>
 
           <div
@@ -162,13 +165,46 @@ function AdminProtectedInner({ children }) {
           >
             <div style={{ color: 'var(--color-text-muted)', marginBottom: '0.35rem' }}>Authorization Error:</div>
             <div style={{ color: '#b91c1c', fontWeight: '600' }}>
-              {error || 'Active administrator privileges required (HTTP 403).'}
+              {error || 'Administrator access has not been verified.'}
             </div>
           </div>
 
           <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
             <button
-              onClick={() => signOut()}
+    type="button"
+    onClick={refetch}
+    style={{
+      padding: '0.65rem 1.25rem',
+      backgroundColor: 'var(--color-brand-amber)',
+      color: 'var(--color-black)',
+      borderRadius: 'var(--radius-md)',
+      fontWeight: '700',
+      border: 'none',
+      cursor: 'pointer'
+    }}
+  >
+    Retry Authorization
+  </button>
+
+  <Link
+    to="/admin/login"
+    style={{
+      display: 'inline-flex',
+      alignItems: 'center',
+      padding: '0.65rem 1.25rem',
+      border: '1px solid var(--color-border)',
+      borderRadius: 'var(--radius-md)',
+      color: 'var(--color-black)',
+      fontWeight: '700',
+      fontSize: '0.88rem',
+      textDecoration: 'none'
+    }}
+  >
+    Switch Account
+  </Link>
+
+  <button
+    onClick={() => signOut({ redirectUrl: '/admin/login' })}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -211,7 +247,13 @@ function AdminProtectedInner({ children }) {
   }
 
   // 4. Authorized administrator
-  return typeof children === 'function' ? children({ adminProfile }) : children;
+  return (
+    <React.Fragment key={sessionId}>
+      {typeof children === 'function'
+        ? children({ adminProfile })
+        : children}
+    </React.Fragment>
+  );
 }
 
 export default function AdminProtectedRoute({ children }) {

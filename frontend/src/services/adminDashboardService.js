@@ -1,4 +1,6 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+import { fetchWithApiTimeout } from './apiTransport.js';
+import { validateDashboardSummary } from '../utils/dashboardSummaryValidator';
+import { API_BASE_URL } from '../config/api.js';
 
 /**
  * Fetches aggregate dashboard metrics, recent enquiries, and recent properties from backend.
@@ -6,13 +8,15 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000
  * @param {string} token - Clerk session Bearer token
  * @returns {Promise<{ summary: Object, recentEnquiries: Array, recentProperties: Array }>}
  */
-export async function getDashboardSummary(token) {
+export async function getDashboardSummary(token, { signal } = {}) {
   if (!token) {
     throw new Error('Authentication token is required to fetch dashboard summary.');
   }
 
-  const response = await fetch(`${API_BASE_URL}/admin/dashboard/summary`, {
+  const response = await fetchWithApiTimeout(`${API_BASE_URL}/admin/dashboard/summary`, {
     method: 'GET',
+    signal,
+    cache: 'no-store',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
@@ -28,5 +32,5 @@ export async function getDashboardSummary(token) {
     throw error;
   }
 
-  return data.data;
+  return validateDashboardSummary(data);
 }

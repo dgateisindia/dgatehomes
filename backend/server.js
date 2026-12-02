@@ -12,8 +12,8 @@ async function startServer() {
     console.log(`[Database] Successfully connected to MySQL database: ${config.db.database}`);
   } catch (error) {
     // Log server warning without leaking sensitive credentials
-    console.warn(`[Database Warning] Initial database connection check failed: ${error.message || error.code || error}`);
-    console.warn(`[Database Warning] Server will start, but database operations may fail until MySQL is accessible.`);
+    console.error(`[Database Error] Startup blocked: ${error.code || "DB_CONNECTION_FAILED"}`);
+    await pool.end().catch(() => {}); process.exit(1);
   }
 
   // Cloudinary media service configuration validation

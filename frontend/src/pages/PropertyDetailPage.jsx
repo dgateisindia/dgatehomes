@@ -1,3 +1,4 @@
+import { propertyDetailError } from '../utils/frontendReadContracts.js';
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
@@ -29,6 +30,7 @@ import PropertyEnquiryForm from '../components/property/PropertyEnquiryForm';
 import EnquiryModal from '../components/common/EnquiryModal';
 import { propertyService } from '../services/propertyService';
 import { formatPrice, formatPriceRange, formatArea, formatAreaRange, formatBhk } from '../utils/formatters';
+import { summarizeConfigurations } from '../utils/configurationSummary';
 import { getAmenityIcon } from '../utils/amenityIcons';
 import { CONTACT_CONFIG } from '../config/contact';
 import { ENABLE_RENT_LISTINGS } from '../config/listingModes';
@@ -45,6 +47,7 @@ export default function PropertyDetailPage({
   const [selectedProperty, setSelectedProperty] = useState(propProperty || location.state?.property || null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const detailRequestRef = useRef(null);
   const [localModalOpen, setLocalModalOpen] = useState(false);
 
   const enquiryModalOpen = propEnquiryModalOpen !== undefined ? propEnquiryModalOpen : localModalOpen;
@@ -60,33 +63,48 @@ export default function PropertyDetailPage({
       ? data.configurations
       : [];
 
-  const configMinAreas = unitConfigurations.map((c) => Number(c.min_area)).filter((a) => !Number.isNaN(a) && a > 0);
-  const lowestConfigMinArea = configMinAreas.length > 0 ? Math.min(...configMinAreas) : null;
-  const configMaxAreas = unitConfigurations.map((c) => Number(c.max_area || c.min_area)).filter((a) => !Number.isNaN(a) && a > 0);
-  const highestConfigMaxArea = configMaxAreas.length > 0 ? Math.max(...configMaxAreas) : null;
+  const {
+    minArea: lowestConfigMinArea,
+    maxArea: highestConfigMaxArea
+  } = summarizeConfigurations(
+    unitConfigurations,
+    currentProperty?.area_unit || 'sqft'
+  );
 
   const fetchProperty = () => {
+    detailRequestRef.current?.abort();
+
+    const controller = new AbortController();
+    detailRequestRef.current = controller;
+
+    const isCurrent = () =>
+      detailRequestRef.current === controller &&
+      !controller.signal.aborted;
+
     setLoading(true);
     setError(null);
+    setData(null);
+    setSelectedProperty(null);
 
     propertyService
-      .getPropertyBySlug(slug)
-      .then((res) => {
-        if (res && res.success && res.data) {
-          setData(res.data);
-          if (res.data.property) {
-            setSelectedProperty(res.data.property);
-          }
-        } else {
-          setError('Property not found');
-        }
+      .getPropertyBySlug(slug, {
+        signal: controller.signal
       })
-      .catch((err) => {
-        console.error('Failed to load property details:', err);
-        setError(err.message || 'Property not found');
+      .then(response => {
+        if (!isCurrent()) return;
+
+        setData(response.data);
+        setSelectedProperty(response.data.property);
+      })
+      .catch(error => {
+        if (!isCurrent()) return;
+
+        setError(propertyDetailError(error));
       })
       .finally(() => {
-        setLoading(false);
+        if (isCurrent()) {
+          setLoading(false);
+        }
       });
   };
 
@@ -97,11 +115,15 @@ export default function PropertyDetailPage({
     setSelectedProperty(propProperty || location.state?.property || null);
     fetchProperty();
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    return () => {
+      detailRequestRef.current?.abort();
+      detailRequestRef.current = null;
+    };
   }, [slug, propProperty]);
 
   // Once property data has loaded, automatically open the enquiry popup if openEnquiry flag was passed
   useEffect(() => {
-    if (location.state?.openEnquiry && !loading && (data?.property || selectedProperty)) {
+    if (location.state?.openEnquiry && !loading && !error && data?.property && data.property.slug === slug) {
       setEnquiryModalOpen(true);
       // Clear/replace navigation state so refreshing the page does not keep reopening the popup unintentionally
       navigate(location.pathname, {
@@ -109,7 +131,7 @@ export default function PropertyDetailPage({
         state: { ...location.state, openEnquiry: false },
       });
     }
-  }, [location.state?.openEnquiry, loading, data, selectedProperty, location.pathname, navigate, setEnquiryModalOpen]);
+  }, [location.state?.openEnquiry, loading, error, data, selectedProperty, slug, location.pathname, navigate, setEnquiryModalOpen]);
 
   // 11. Loading State
   if (loading) {
@@ -173,10 +195,10 @@ export default function PropertyDetailPage({
               <AlertCircle size={32} />
             </div>
             <h2 style={{ fontSize: '1.75rem', fontWeight: '800', color: 'var(--color-black-heading)', marginBottom: '0.75rem' }}>
-              Property Not Found
+              {error?.title || 'Unable to Load Property'}
             </h2>
             <p style={{ color: 'var(--color-text-secondary)', marginBottom: '2rem', lineHeight: 1.6 }}>
-              The property you are looking for may have been archived, sold, or is temporarily unavailable.
+              {error?.message || 'Please try loading the property again.'}
             </p>
             <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap' }}>
               <Link to="/properties">
@@ -450,7 +472,7 @@ export default function PropertyDetailPage({
                   <div style={{ fontSize: '1.2rem', fontWeight: '800', color: 'var(--color-black)', marginTop: '0.35rem' }}>
                     {lowestConfigMinArea && highestConfigMaxArea && highestConfigMaxArea > lowestConfigMinArea
                       ? formatAreaRange(lowestConfigMinArea, highestConfigMaxArea, property.area_unit || 'sqft')
-                      : formatArea(property.area, property.area_unit)}
+                      : formatArea(lowestConfigMinArea ?? property.area, property.area_unit)}
                   </div>
                 </div>
 

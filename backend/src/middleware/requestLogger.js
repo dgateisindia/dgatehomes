@@ -1,7 +1,16 @@
+'use strict';
+
 const morgan = require('morgan');
-const config = require('../config/env');
+const {
+  createAccessEntry
+} = require('../utils/safeServerLogger');
 
-const format = config.nodeEnv === 'production' ? 'combined' : 'dev';
-const requestLogger = morgan(format);
+module.exports = morgan(function(tokens, req, res) {
+  const elapsed = Number(
+    tokens['response-time'](req, res)
+  );
 
-module.exports = requestLogger;
+  return JSON.stringify(
+    createAccessEntry(req, res, elapsed)
+  );
+});

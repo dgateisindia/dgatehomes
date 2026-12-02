@@ -1,3 +1,4 @@
+const { normalizeFilters } = require('../utils/auditFilterValidator');
 const adminAuditLogRepository = require('../repositories/adminAuditLogRepository');
 
 /**
@@ -7,17 +8,7 @@ const adminAuditLogRepository = require('../repositories/adminAuditLogRepository
  * @returns {Promise<Object>}
  */
 async function listAuditLogs(queryParams = {}) {
-  const filters = {
-    clerkUserId: queryParams.clerk_user_id || queryParams.clerkUserId,
-    action: queryParams.action,
-    entityType: queryParams.entity_type || queryParams.entityType,
-    entityId: queryParams.entity_id || queryParams.entityId,
-    requestId: queryParams.request_id || queryParams.requestId,
-    startDate: queryParams.start_date || queryParams.startDate,
-    endDate: queryParams.end_date || queryParams.endDate,
-    page: parseInt(queryParams.page, 10) || 1,
-    limit: parseInt(queryParams.limit, 10) || 25,
-  };
+  const filters = normalizeFilters(queryParams, 'audit');
 
   return adminAuditLogRepository.getAuditLogs(filters);
 }

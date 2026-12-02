@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { getPropertyCardSummary } from '../../utils/propertyCardSummary';
 import { useNavigate } from 'react-router-dom';
 import {
   Sparkles,
@@ -311,6 +312,7 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
             }}
           >
             {properties.map((prop, index) => {
+              const summary = getPropertyCardSummary(prop, 'sale');
               const imageUrl = getPropertyCoverImage(prop);
 
               return (
@@ -459,7 +461,7 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
                           textShadow: '0 2px 10px rgba(0, 0, 0, 0.8)',
                         }}
                       >
-                        {formatPrice(prop.price, 'sale')}
+                        {summary.displayPrice}
                       </span>
                     </div>
 
@@ -509,23 +511,23 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
                         color: '#e7e5e4',
                       }}
                     >
-                      {((Array.isArray(prop.bhk_configurations) && prop.bhk_configurations.length > 0) ||
-                        prop.bedrooms > 0) && (
+                      {((summary.bhks.length > 0) ||
+                        summary.bedrooms > 0) && (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                           <Bed size={15} style={{ color: 'var(--color-brand-yellow)' }} />
-                          {formatBhk(prop.bedrooms, prop.bhk_configurations)}
+                          {summary.displayBhk}
                         </span>
                       )}
-                      {prop.bathrooms > 0 && (
+                      {summary.displayBathrooms !== 'N/A' && (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                           <Bath size={15} style={{ color: 'var(--color-brand-yellow)' }} />
-                          {prop.bathrooms} Baths
+                          {summary.displayBathrooms} Baths
                         </span>
                       )}
-                      {prop.area_sqft > 0 && (
+                      {summary.displayArea !== 'N/A' && (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                           <Maximize2 size={15} style={{ color: 'var(--color-brand-yellow)' }} />
-                          {formatArea(prop.area_sqft, prop.area_unit || 'sqft')}
+                          {summary.displayArea}
                         </span>
                       )}
 

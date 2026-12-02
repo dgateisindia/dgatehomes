@@ -10,7 +10,6 @@ import FinalCtaCinematic from '../components/home/FinalCtaCinematic';
 import EnquiryModal from '../components/common/EnquiryModal';
 import { useSmoothScroll } from '../hooks/useSmoothScroll';
 import { buildPropertiesUrl } from '../utils/queryHelper';
-import { resolvePropertyTypeId } from '../config/propertyTypes';
 
 export default function HomePage({ enquiryModalOpen, setEnquiryModalOpen }) {
   const navigate = useNavigate();
@@ -34,7 +33,8 @@ export default function HomePage({ enquiryModalOpen, setEnquiryModalOpen }) {
   };
 
   const handleSelectCategory = (categoryTitle, propertyTypeId) => {
-    const typeId = propertyTypeId || resolvePropertyTypeId(categoryTitle);
+    const typeId = propertyTypeId;
+    if (!typeId) return;
     if (typeof window !== 'undefined') {
       if (window.lenis && typeof window.lenis.scrollTo === 'function') {
         try {

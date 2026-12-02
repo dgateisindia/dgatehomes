@@ -85,8 +85,24 @@ async function getPropertyBySlug(slug) {
     propertyRepository.getPropertyTags(rawProperty.id),
     propertyRepository.getPropertyBhkConfigurations(rawProperty.id),
     rawProperty.project_id ? propertyRepository.getProjectById(rawProperty.project_id) : Promise.resolve(null),
-    rawProperty.project_unit_type_id ? propertyRepository.getProjectUnitTypeById(rawProperty.project_unit_type_id) : Promise.resolve(null),
+    rawProperty.project_unit_type_id && rawProperty.project_id
+      ? propertyRepository.getProjectUnitTypeById(
+          rawProperty.project_unit_type_id,
+          rawProperty.project_id
+        )
+      : Promise.resolve(null),
   ]);
+
+  const visibleUnitType =
+    project && unitType &&
+    String(unitType.project_id) === String(project.id)
+      ? unitType
+      : null;
+
+  property.project_id = project ? project.id : null;
+  property.project_unit_type_id = visibleUnitType
+    ? visibleUnitType.id
+    : null;
 
   property.configurations = bhkConfigurations || [];
   property.bhk_configurations = (bhkConfigurations || []).map((r) => r.bhk_type || r);
@@ -102,7 +118,7 @@ async function getPropertyBySlug(slug) {
     amenities: amenities || [],
     tags: tags || [],
     project: project || null,
-    unitType: unitType || null,
+    unitType: visibleUnitType,
     configurations: property.configurations,
     bhkConfigurations: property.bhk_configurations,
   };

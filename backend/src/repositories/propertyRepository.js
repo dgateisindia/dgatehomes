@@ -1,4 +1,9 @@
+const { buildConfigurationFilter } = require('../utils/propertyConfigurationFilter');
 const { pool } = require('../config/db');
+const {
+  buildPriceProjection,
+  attachMatchedConfigurations
+} = require('../utils/propertyPriceProjection');
 
 const PUBLIC_PROPERTY_COLUMNS = [
   'id',
@@ -58,8 +63,8 @@ const PUBLIC_SINGLE_PROPERTY_COLUMNS = [
 
 const SORT_MAPPINGS = {
   newest: 'created_at DESC, id DESC',
-  price_asc: 'price ASC, id DESC',
-  price_desc: 'price DESC, id DESC',
+  price_asc: 'matched_price IS NULL ASC, matched_price ASC, id DESC',
+  price_desc: 'matched_price IS NULL ASC, matched_price DESC, id DESC',
 };
 
 /**
@@ -72,8 +77,8 @@ function buildWhereClause(filters = {}) {
   const params = [];
 
   if (filters.location) {
-    conditions.push('(location LIKE ? OR address LIKE ?)');
-    params.push(`%${filters.location}%`, `%${filters.location}%`);
+    conditions.push('(LOCATE(?, location) > 0 OR LOCATE(?, address) > 0)');
+    params.push(filters.location, filters.location);
   }
 
   if (filters.property_type_id !== undefined && filters.property_type_id !== null) {
@@ -86,78 +91,11 @@ function buildWhereClause(filters = {}) {
     params.push(filters.listing_type);
   }
 
-  if (filters.bedrooms !== undefined && filters.bedrooms !== null) {
-    const rawVal = String(filters.bedrooms).trim();
-    const formattedBhk =
-      rawVal.toLowerCase().endsWith('bhk') || rawVal.toLowerCase().endsWith('rk')
-        ? rawVal
-        : `${rawVal} BHK`;
-    const numericBed = parseInt(rawVal, 10);
-    const validNumeric = !Number.isNaN(numericBed) && numericBed >= 0 ? numericBed : null;
+  const configuration = buildConfigurationFilter(filters);
 
-    const pbcConditions = [
-      'pbc.property_id = vw_public_properties.id',
-      '(pbc.bhk_type = ? OR pbc.bhk_type = ?)',
-    ];
-    const pbcParams = [rawVal, formattedBhk];
-
-    if (filters.min_price !== undefined && filters.min_price !== null) {
-      pbcConditions.push('(pbc.price >= ? OR (pbc.price IS NULL AND vw_public_properties.price >= ?))');
-      pbcParams.push(filters.min_price, filters.min_price);
-    }
-
-    if (filters.max_price !== undefined && filters.max_price !== null) {
-      pbcConditions.push('(pbc.price <= ? OR (pbc.price IS NULL AND vw_public_properties.price <= ?))');
-      pbcParams.push(filters.max_price, filters.max_price);
-    }
-
-    if (validNumeric !== null) {
-      const fallbackPriceConds = [];
-      const fallbackParams = [validNumeric];
-      if (filters.min_price !== undefined && filters.min_price !== null) {
-        fallbackPriceConds.push('vw_public_properties.price >= ?');
-        fallbackParams.push(filters.min_price);
-      }
-      if (filters.max_price !== undefined && filters.max_price !== null) {
-        fallbackPriceConds.push('vw_public_properties.price <= ?');
-        fallbackParams.push(filters.max_price);
-      }
-
-      const fallbackSql =
-        fallbackPriceConds.length > 0
-          ? `(vw_public_properties.bedrooms = ? AND ${fallbackPriceConds.join(' AND ')})`
-          : 'vw_public_properties.bedrooms = ?';
-
-      conditions.push(`(
-        EXISTS (
-          SELECT 1 FROM property_bhk_configurations pbc
-          WHERE ${pbcConditions.join(' AND ')}
-        )
-        OR ${fallbackSql}
-      )`);
-      params.push(...pbcParams, ...fallbackParams);
-    } else {
-      conditions.push(`EXISTS (
-        SELECT 1 FROM property_bhk_configurations pbc
-        WHERE ${pbcConditions.join(' AND ')}
-      )`);
-      params.push(...pbcParams);
-    }
-  } else {
-    if (filters.min_price !== undefined && filters.min_price !== null) {
-      conditions.push('price >= ?');
-      params.push(filters.min_price);
-    }
-
-    if (filters.max_price !== undefined && filters.max_price !== null) {
-      conditions.push('price <= ?');
-      params.push(filters.max_price);
-    }
-  }
-
-  if (filters.bathrooms !== undefined && filters.bathrooms !== null) {
-    conditions.push('bathrooms = ?');
-    params.push(filters.bathrooms);
+  if (configuration.sql) {
+    conditions.push(configuration.sql);
+    params.push(...configuration.params);
   }
 
   if (filters.featured !== undefined && filters.featured !== null) {
@@ -178,17 +116,20 @@ function buildWhereClause(filters = {}) {
  */
 async function findPublicProperties(filters = {}, pagination = { limit: 12, offset: 0 }, sort = 'newest') {
   const { whereSql, params } = buildWhereClause(filters);
-  const sortClause = SORT_MAPPINGS[sort] || SORT_MAPPINGS.newest;
+  const priceProjection = buildPriceProjection(filters);
+  const sortClause = Object.hasOwn(SORT_MAPPINGS, sort)
+    ? SORT_MAPPINGS[sort]
+    : SORT_MAPPINGS.newest;
 
   const query = `
-    SELECT ${PUBLIC_PROPERTY_COLUMNS.join(', ')}
+    SELECT ${PUBLIC_PROPERTY_COLUMNS.join(', ')}, ${priceProjection.sql}
     FROM vw_public_properties
     ${whereSql}
     ORDER BY ${sortClause}
     LIMIT ? OFFSET ?
   `;
 
-  const queryParams = [...params, Number(pagination.limit), Number(pagination.offset)];
+  const queryParams = [...priceProjection.params, ...params, Number(pagination.limit), Number(pagination.offset)];
   const [rows] = await pool.query(query, queryParams);
 
   if (rows.length > 0) {
@@ -197,6 +138,8 @@ async function findPublicProperties(filters = {}, pagination = { limit: 12, offs
       pool.query(
         `
           SELECT
+            CASE WHEN (${priceProjection.childConditions})
+              THEN 1 ELSE 0 END AS matches_filters,
             id,
             property_id,
             bhk_type,
@@ -209,27 +152,40 @@ async function findPublicProperties(filters = {}, pagination = { limit: 12, offs
             units_available,
             variant_name,
             sort_order
-          FROM property_bhk_configurations
+          FROM property_bhk_configurations pbc
           WHERE property_id IN (?)
-          ORDER BY sort_order ASC, FIELD(bhk_type, '1 RK', '1 BHK', '2 BHK', '2.5 BHK', '3 BHK', '3.5 BHK', '4 BHK', '5+ BHK')
+          ORDER BY sort_order ASC, FIELD(bhk_type, '1 RK', '1 BHK', '2 BHK', '2.5 BHK', '3 BHK', '3.5 BHK', '4 BHK', '5+ BHK'), id ASC
         `,
-        [propertyIds]
+        [...priceProjection.childParams, propertyIds]
       ),
       pool.query(
         `
           SELECT
-            id,
-            property_id,
-            image_url,
-            sort_order,
-            is_cover,
-            caption,
-            alt_text,
-            width_px,
-            height_px
-          FROM property_images
-          WHERE property_id IN (?)
-          ORDER BY is_cover DESC, sort_order ASC, id ASC
+  i.id,
+  i.property_id,
+  i.image_url,
+  i.sort_order,
+  i.is_cover,
+  i.caption,
+  i.alt_text,
+  i.width_px,
+  i.height_px
+FROM vw_public_properties p
+INNER JOIN property_images i
+  ON i.id = (
+    SELECT candidate.id
+    FROM property_images candidate
+    WHERE candidate.property_id = p.id
+      AND candidate.image_url IS NOT NULL
+      AND TRIM(candidate.image_url) <> ''
+    ORDER BY
+      candidate.is_cover DESC,
+      candidate.sort_order ASC,
+      candidate.id ASC
+    LIMIT 1
+  )
+WHERE p.id IN (?)
+ORDER BY p.id ASC
         `,
         [propertyIds]
       ),
@@ -265,7 +221,7 @@ async function findPublicProperties(filters = {}, pagination = { limit: 12, offs
 
     for (const row of rows) {
       row.bhk_configurations = bhkMap[row.id] || [];
-      row.configurations = configMap[row.id] || [];
+      attachMatchedConfigurations(row, configMap[row.id] || []);
       const propImages = imageMap[row.id] || [];
       row.images = propImages;
       const coverImg = propImages.find((img) => img.is_cover) || propImages[0] || null;
@@ -306,7 +262,7 @@ async function findPublicPropertyBySlug(slug) {
     SELECT ${PUBLIC_SINGLE_PROPERTY_COLUMNS.join(', ')}
     FROM properties p
     LEFT JOIN property_types pt ON p.property_type_id = pt.id
-    WHERE p.slug = ? AND p.status = 'published' AND p.deleted_at IS NULL
+    WHERE p.slug = ? AND p.status = 'published' AND p.deleted_at IS NULL AND (p.expires_at IS NULL OR p.expires_at > NOW())
     LIMIT 1
   `;
 
@@ -388,7 +344,7 @@ async function getPropertyAmenities(propertyId) {
     FROM amenities a
     INNER JOIN property_amenities pa ON pa.amenity_id = a.id
     WHERE pa.property_id = ? AND a.is_active = 1
-    ORDER BY a.sort_order ASC, a.name ASC
+    ORDER BY a.sort_order ASC, a.name ASC, a.id ASC
   `;
 
   const [rows] = await pool.query(query, [propertyId]);
@@ -410,7 +366,7 @@ async function getPropertyTags(propertyId) {
     FROM property_tags pt
     INNER JOIN property_tag_mappings ptm ON ptm.tag_id = pt.id
     WHERE ptm.property_id = ? AND pt.is_active = 1
-    ORDER BY pt.sort_order ASC, pt.name ASC
+    ORDER BY pt.sort_order ASC, pt.name ASC, pt.id ASC
   `;
 
   const [rows] = await pool.query(query, [propertyId]);
@@ -436,7 +392,7 @@ async function getProjectById(projectId) {
       created_at,
       updated_at
     FROM projects
-    WHERE id = ?
+    WHERE id = ? AND status = 'published'
     LIMIT 1
   `;
 
@@ -449,7 +405,8 @@ async function getProjectById(projectId) {
  * @param {number|string} unitTypeId
  * @returns {Promise<any | null>}
  */
-async function getProjectUnitTypeById(unitTypeId) {
+async function getProjectUnitTypeById(unitTypeId, projectId) {
+  if (projectId == null) return null;
   const query = `
     SELECT
       id,
@@ -467,10 +424,17 @@ async function getProjectUnitTypeById(unitTypeId) {
       updated_at
     FROM project_unit_types
     WHERE id = ?
+      AND project_id = ?
+      AND EXISTS (
+        SELECT 1
+        FROM projects pr
+        WHERE pr.id = project_unit_types.project_id
+          AND pr.status = 'published'
+      )
     LIMIT 1
   `;
 
-  const [rows] = await pool.query(query, [unitTypeId]);
+  const [rows] = await pool.query(query, [unitTypeId, projectId]);
   return rows.length > 0 ? rows[0] : null;
 }
 
@@ -482,6 +446,7 @@ async function findPropertyTypes() {
   const query = `
     SELECT id, name, slug
     FROM property_types
+    WHERE is_active = 1
     ORDER BY id ASC
   `;
   const [rows] = await pool.query(query);
@@ -510,7 +475,7 @@ async function getPropertyBhkConfigurations(propertyId) {
       sort_order
     FROM property_bhk_configurations
     WHERE property_id = ?
-    ORDER BY sort_order ASC, FIELD(bhk_type, '1 RK', '1 BHK', '2 BHK', '2.5 BHK', '3 BHK', '3.5 BHK', '4 BHK', '5+ BHK')
+    ORDER BY sort_order ASC, FIELD(bhk_type, '1 RK', '1 BHK', '2 BHK', '2.5 BHK', '3 BHK', '3.5 BHK', '4 BHK', '5+ BHK'), id ASC
   `;
   const [rows] = await pool.query(query, [propertyId]);
   return rows;

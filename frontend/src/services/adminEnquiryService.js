@@ -1,4 +1,6 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+import { fetchWithApiTimeout } from './apiTransport.js';
+import { requireAdminEnquiryBundle } from '../utils/enquirySubmission';
+import { API_BASE_URL } from '../config/api.js';
 
 /**
  * Helper to execute authenticated admin API requests.
@@ -8,7 +10,7 @@ async function adminRequest(endpoint, token, options = {}) {
     throw new Error('Authentication token is required.');
   }
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+  const response = await fetchWithApiTimeout(`${API_BASE_URL}${endpoint}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -24,6 +26,32 @@ async function adminRequest(endpoint, token, options = {}) {
     error.status = response.status;
     error.success = false;
     throw error;
+  }
+
+  if (data?.success !== true) {
+    throw new Error(
+      data?.message ||
+      'Server did not confirm the enquiry operation.'
+    );
+  }
+
+  if (endpoint === '/admin/admins') {
+    if (!Array.isArray(data.data)) {
+      throw new Error('Invalid administrator list response.');
+    }
+  } else if (endpoint.startsWith('/admin/enquiries/')) {
+    requireAdminEnquiryBundle(data.data);
+  } else if (
+    endpoint === '/admin/enquiries' ||
+    endpoint.startsWith('/admin/enquiries?')
+  ) {
+    if (
+      !Array.isArray(data.data) ||
+      !data.pagination ||
+      !Number.isSafeInteger(Number(data.pagination.total))
+    ) {
+      throw new Error('Invalid enquiry list response.');
+    }
   }
 
   return data;
@@ -98,5 +126,5 @@ export async function addAdminEnquiryNote(token, id, payload) {
  */
 export async function getActiveAdmins(token) {
   const res = await adminRequest('/admin/admins', token, { method: 'GET' });
-  return res.data || [];
+  return res.data;
 }

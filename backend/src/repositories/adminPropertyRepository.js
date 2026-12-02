@@ -1,4 +1,52 @@
+const { executeIdempotentMutation } = require('../utils/adminMutationIdempotency');
+const { getAuditRequestId } = require('../utils/requestAuditContext');
+const propertyMasters = require('../utils/propertyMasterAssociation');
+const masterRelationship = require('../utils/masterRelationshipValidator');
+
+const { validateProjectAssociation } =
+  require('../utils/projectAssociationValidator');
+
+async function validateLockedProjectAssociation(
+  connection,
+  data,
+  existing = null
+) {
+  return validateProjectAssociation(data, existing, {
+    async findProject(id) {
+      const [rows] = await connection.query(
+        'SELECT id, status FROM projects WHERE id = ? FOR UPDATE',
+        [id]
+      );
+      return rows[0] || null;
+    },
+
+    async findUnit(id) {
+      const [rows] = await connection.query(
+        'SELECT id, project_id FROM project_unit_types WHERE id = ? FOR UPDATE',
+        [id]
+      );
+      return rows[0] || null;
+    },
+  });
+}
+
 const { pool } = require('../config/db');
+const AppError = require('../utils/appError');
+const { syncBhkConfigurations } = require('./bhkConfigurationSync');
+
+async function claimPropertyVersion(connection, id, version) {
+    const [result] = await connection.query(
+        'UPDATE properties SET row_version = row_version + 1 WHERE id = ? AND row_version = CAST(? AS UNSIGNED) AND deleted_at IS NULL',
+        [id, version]
+    );
+
+    if (result.affectedRows !== 1) {
+        throw new AppError(
+            'Property changed. Reload before saving again.',
+            409
+        );
+    }
+}
 
 const SORT_MAPPINGS = {
   newest: 'p.created_at DESC, p.id DESC',
@@ -87,6 +135,7 @@ async function findAdminProperties({ filters, pagination, sort }) {
       p.expires_at,
       p.created_at,
       p.updated_at,
+      CAST(p.row_version AS CHAR) AS row_version,
       pt.name AS property_type_name,
       pt.segment AS property_type_segment,
       pr.name AS project_name,
@@ -158,7 +207,7 @@ async function findAdminProperties({ filters, pagination, sort }) {
 /**
  * Retrieves a single property by ID for admin management, including relations.
  */
-async function findAdminPropertyById(id) {
+async function findAdminPropertyById(id, executor = pool) {
   const coreQuery = `
     SELECT
       p.id,
@@ -188,6 +237,7 @@ async function findAdminPropertyById(id) {
       p.is_featured,
       p.created_at,
       p.updated_at,
+      CAST(p.row_version AS CHAR) AS row_version,
       pt.name AS property_type_name,
       pt.slug AS property_type_slug,
       pt.segment AS property_type_segment
@@ -197,7 +247,7 @@ async function findAdminPropertyById(id) {
     LIMIT 1
   `;
 
-  const [coreRows] = await pool.query(coreQuery, [id]);
+  const [coreRows] = await executor.query(coreQuery, [id]);
   if (coreRows.length === 0) {
     return null;
   }
@@ -205,7 +255,7 @@ async function findAdminPropertyById(id) {
   const property = coreRows[0];
 
   // Fetch related collections in parallel
-  const amenitiesPromise = pool.query(
+  const amenitiesPromise = executor.query(
     `
       SELECT a.id, a.name, a.slug, a.category, a.icon_key, a.sort_order
       FROM property_amenities pa
@@ -216,7 +266,7 @@ async function findAdminPropertyById(id) {
     [id]
   );
 
-  const tagsPromise = pool.query(
+  const tagsPromise = executor.query(
     `
       SELECT t.id, t.name, t.slug, t.sort_order
       FROM property_tag_mappings ptm
@@ -227,7 +277,7 @@ async function findAdminPropertyById(id) {
     [id]
   );
 
-  const imagesPromise = pool.query(
+  const imagesPromise = executor.query(
     `
       SELECT id, image_url, is_cover, sort_order, caption, alt_text, width_px, height_px, created_at
       FROM property_images
@@ -237,7 +287,7 @@ async function findAdminPropertyById(id) {
     [id]
   );
 
-  const videosPromise = pool.query(
+  const videosPromise = executor.query(
     `
       SELECT id, property_id, title, video_url, thumbnail_url, duration_seconds, file_size_bytes, width_px, height_px, format, sort_order, created_at, updated_at
       FROM property_videos
@@ -248,7 +298,7 @@ async function findAdminPropertyById(id) {
   );
 
   const projectPromise = property.project_id
-    ? pool.query(
+    ? executor.query(
         `
           SELECT id, name, description, location, address, launch_date, possession_date, status
           FROM projects
@@ -260,7 +310,7 @@ async function findAdminPropertyById(id) {
     : Promise.resolve([[]]);
 
   const unitTypePromise = property.project_unit_type_id
-    ? pool.query(
+    ? executor.query(
         `
           SELECT id, project_id, name, bedrooms, bathrooms, area, area_unit, base_price, units_total, units_available, possession_date
           FROM project_unit_types
@@ -271,7 +321,7 @@ async function findAdminPropertyById(id) {
       )
     : Promise.resolve([[]]);
 
-  const bhkPromise = pool.query(
+  const bhkPromise = executor.query(
     `
       SELECT
         id,
@@ -303,7 +353,20 @@ async function findAdminPropertyById(id) {
     bhkPromise,
   ]);
 
-  property.configurations = bhkRows;
+  const [versions] = await executor.query(
+        'SELECT CAST(row_version AS CHAR) AS row_version FROM properties WHERE id = ? AND deleted_at IS NULL',
+        [id]
+    );
+
+    if (!versions.length ||
+        versions[0].row_version !== property.row_version) {
+        throw new AppError(
+            'Property changed. Reload before editing again.',
+            409
+        );
+    }
+
+    property.configurations = bhkRows;
   property.bhk_configurations = bhkRows.map((r) => r.bhk_type);
 
   const propertyType = property.property_type_id
@@ -343,8 +406,8 @@ async function findActivePropertyTypeById(id) {
 /**
  * Validates and fetches a project by ID.
  */
-async function findProjectById(id) {
-  const [rows] = await pool.query(
+async function findProjectById(id, executor = pool) {
+  const [rows] = await executor.query(
     'SELECT id, name, location, status FROM projects WHERE id = ? LIMIT 1',
     [id]
   );
@@ -354,8 +417,8 @@ async function findProjectById(id) {
 /**
  * Validates and fetches a project unit type by ID.
  */
-async function findProjectUnitTypeById(id) {
-  const [rows] = await pool.query(
+async function findProjectUnitTypeById(id, executor = pool) {
+  const [rows] = await executor.query(
     'SELECT id, project_id, name FROM project_unit_types WHERE id = ? LIMIT 1',
     [id]
   );
@@ -419,16 +482,27 @@ async function generateUniqueSlug(baseSlug, excludePropertyId = null, connection
  * Executes an atomic MySQL transaction to create a property, map amenities & tags,
  * record status history, and write an admin activity log.
  */
-async function createPropertyTransaction(data, adminContext) {
-  const connection = await pool.getConnection();
+async function createPropertyTransaction(data, adminContext, callerConnection = null) {
+  const ownsTransaction = callerConnection == null;
+  const connection = callerConnection || await pool.getConnection();
 
   try {
-    await connection.beginTransaction();
+    if (ownsTransaction) await connection.beginTransaction();
+    await validateLockedProjectAssociation(connection, data);
 
     // Ensure slug is unique within the transaction
     const uniqueSlug = await generateUniqueSlug(data.baseSlug, null, connection);
 
     // 1. Insert property (default status = 'draft')
+    await masterRelationship.verifyCanonicalPropertyType(connection, data);
+
+    await propertyMasters.prepareAssociation(
+      connection, 'amenities', null, data.amenity_ids || []
+    );
+
+    await propertyMasters.prepareAssociation(
+      connection, 'tags', null, data.tag_ids || []
+    );
     const insertPropertySql = `
       INSERT INTO properties (
         title,
@@ -580,6 +654,7 @@ async function createPropertyTransaction(data, adminContext) {
     await connection.query(
       `
         INSERT INTO admin_activity_logs (
+          request_id,
           clerk_user_id,
           action,
           entity_type,
@@ -588,9 +663,10 @@ async function createPropertyTransaction(data, adminContext) {
           new_values,
           ip_address,
           user_agent
-        ) VALUES (?, 'create_property', 'property', ?, NULL, ?, ?, ?)
+        ) VALUES (?, ?, 'create_property', 'property', ?, NULL, ?, ?, ?)
       `,
       [
+        getAuditRequestId(),
         adminContext.clerkUserId,
         propertyId,
         JSON.stringify(newValuesSnapshot),
@@ -599,13 +675,13 @@ async function createPropertyTransaction(data, adminContext) {
       ]
     );
 
-    await connection.commit();
+    if (ownsTransaction) await connection.commit();
     return propertyId;
   } catch (error) {
-    await connection.rollback();
+    if (ownsTransaction) await connection.rollback();
     throw error;
   } finally {
-    connection.release();
+    if (ownsTransaction) connection.release();
   }
 }
 
@@ -613,12 +689,16 @@ async function createPropertyTransaction(data, adminContext) {
  * Executes an atomic MySQL transaction to update a property, sync amenities & tags,
  * record property_price_history if price changed, and log admin_activity_logs.
  */
-async function updatePropertyTransaction(id, data, existingBundle, adminContext) {
-  const connection = await pool.getConnection();
+async function updatePropertyTransaction(id, data, existingBundle, adminContext, callerConnection = null) {
+  const ownsTransaction = callerConnection == null;
+  const connection = callerConnection || await pool.getConnection();
   const existing = existingBundle.property;
 
   try {
-    await connection.beginTransaction();
+    if (ownsTransaction) await connection.beginTransaction();
+
+    await claimPropertyVersion(connection, id, existing.row_version);
+    await validateLockedProjectAssociation(connection, data, existing);
 
     // Update slug only if title changed significantly or if slug was missing
     let updatedSlug = existing.slug;
@@ -627,6 +707,19 @@ async function updatePropertyTransaction(id, data, existingBundle, adminContext)
     }
 
     // 1. Update properties row
+    await masterRelationship.verifyCanonicalPropertyType(
+        connection, data, existing.property_type_id
+      );
+
+      const amenityChanges =
+        await propertyMasters.prepareAssociation(
+          connection, 'amenities', id, data.amenity_ids || []
+        );
+
+      const tagChanges =
+        await propertyMasters.prepareAssociation(
+          connection, 'tags', id, data.tag_ids || []
+        );
     const updatePropertySql = `
       UPDATE properties
       SET
@@ -679,72 +772,18 @@ async function updatePropertyTransaction(id, data, existingBundle, adminContext)
       id,
     ]);
 
-    // 2. Sync BHK configurations mappings with specifications
-    await connection.query('DELETE FROM property_bhk_configurations WHERE property_id = ?', [id]);
-    if (data.configurations && data.configurations.length > 0) {
-      const bhkPlaceholders = data.configurations.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
-      const bhkParams = [];
-      for (let i = 0; i < data.configurations.length; i++) {
-        const c = data.configurations[i];
-        bhkParams.push(
-          id,
-          c.bhk_type,
-          c.bathrooms !== undefined && c.bathrooms !== null && c.bathrooms !== '' ? Number(c.bathrooms) : null,
-          c.min_area !== undefined && c.min_area !== null && c.min_area !== '' ? Number(c.min_area) : null,
-          c.max_area !== undefined && c.max_area !== null && c.max_area !== '' ? Number(c.max_area) : null,
-          c.area_unit || 'sqft',
-          c.price !== undefined && c.price !== null && c.price !== '' ? Number(c.price) : null,
-          c.max_price !== undefined && c.max_price !== null && c.max_price !== '' ? Number(c.max_price) : null,
-          c.units_available !== undefined && c.units_available !== null && c.units_available !== '' ? Number(c.units_available) : null,
-          c.variant_name || null,
-          c.sort_order !== undefined ? Number(c.sort_order) : i
-        );
-      }
-      await connection.query(
-        `INSERT INTO property_bhk_configurations (
-          property_id, bhk_type, bathrooms, min_area, max_area, area_unit, price, max_price, units_available, variant_name, sort_order
-        ) VALUES ${bhkPlaceholders}`,
-        bhkParams
-      );
-    } else if (data.bhk_configurations && data.bhk_configurations.length > 0) {
-      const bhkPlaceholders = data.bhk_configurations.map(() => '(?, ?)').join(', ');
-      const bhkParams = [];
-      for (const bhk of data.bhk_configurations) {
-        bhkParams.push(id, bhk);
-      }
-      await connection.query(
-        `INSERT INTO property_bhk_configurations (property_id, bhk_type) VALUES ${bhkPlaceholders}`,
-        bhkParams
-      );
-    }
+    // 2. Sync BHK configurations without recreating unchanged rows
+    await syncBhkConfigurations(connection, id, data);
 
     // 3. Sync amenity mappings
-    await connection.query('DELETE FROM property_amenities WHERE property_id = ?', [id]);
-    if (data.amenity_ids && data.amenity_ids.length > 0) {
-      const amenityPlaceholders = data.amenity_ids.map(() => '(?, ?)').join(', ');
-      const amenityParams = [];
-      for (const amenityId of data.amenity_ids) {
-        amenityParams.push(id, amenityId);
-      }
-      await connection.query(
-        `INSERT INTO property_amenities (property_id, amenity_id) VALUES ${amenityPlaceholders}`,
-        amenityParams
+    await propertyMasters.applyAssociation(
+        connection, id, amenityChanges
       );
-    }
 
     // 3. Sync tag mappings
-    await connection.query('DELETE FROM property_tag_mappings WHERE property_id = ?', [id]);
-    if (data.tag_ids && data.tag_ids.length > 0) {
-      const tagPlaceholders = data.tag_ids.map(() => '(?, ?)').join(', ');
-      const tagParams = [];
-      for (const tagId of data.tag_ids) {
-        tagParams.push(id, tagId);
-      }
-      await connection.query(
-        `INSERT INTO property_tag_mappings (property_id, tag_id) VALUES ${tagPlaceholders}`,
-        tagParams
+    await propertyMasters.applyAssociation(
+        connection, id, tagChanges
       );
-    }
 
     // 4. If price changed, insert into property_price_history
     const oldPriceNum = Number(existing.price);
@@ -807,6 +846,7 @@ async function updatePropertyTransaction(id, data, existingBundle, adminContext)
     await connection.query(
       `
         INSERT INTO admin_activity_logs (
+          request_id,
           clerk_user_id,
           action,
           entity_type,
@@ -815,9 +855,10 @@ async function updatePropertyTransaction(id, data, existingBundle, adminContext)
           new_values,
           ip_address,
           user_agent
-        ) VALUES (?, 'update_property', 'property', ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, 'update_property', 'property', ?, ?, ?, ?, ?)
       `,
       [
+        getAuditRequestId(),
         adminContext.clerkUserId,
         id,
         JSON.stringify(oldValuesSnapshot),
@@ -827,13 +868,15 @@ async function updatePropertyTransaction(id, data, existingBundle, adminContext)
       ]
     );
 
-    await connection.commit();
-    return id;
+    const bundle = await findAdminPropertyById(id, connection);
+    if (ownsTransaction) await connection.commit();
+
+    return bundle;
   } catch (error) {
-    await connection.rollback();
+    if (ownsTransaction) await connection.rollback();
     throw error;
   } finally {
-    connection.release();
+    if (ownsTransaction) connection.release();
   }
 }
 
@@ -841,12 +884,59 @@ async function updatePropertyTransaction(id, data, existingBundle, adminContext)
  * Executes an atomic MySQL transaction to update property status,
  * set published_at or archived_at, record property_status_history, and log admin_activity_logs.
  */
-async function updatePropertyStatusTransaction(id, newStatus, reason, existingProperty, adminContext) {
-  const connection = await pool.getConnection();
-  const oldStatus = existingProperty.status;
+async function updatePropertyStatusTransaction(id, newStatus, reason, existingProperty, adminContext, callerConnection = null) {
+  const ownsTransaction = callerConnection == null;
+  const connection = callerConnection || await pool.getConnection();
 
   try {
-    await connection.beginTransaction();
+    if (ownsTransaction) await connection.beginTransaction();
+
+    const [lockedRows] = await connection.query(
+      `SELECT status,
+          CAST(row_version AS CHAR) AS row_version,
+          (expires_at IS NOT NULL AND expires_at <= NOW()) AS is_expired
+        FROM properties
+        WHERE id = ? AND deleted_at IS NULL
+        FOR UPDATE`,
+      [id]
+    );
+
+    const locked = lockedRows[0];
+
+    if (!locked ||
+        locked.row_version !== String(existingProperty.row_version)) {
+      throw new AppError(
+        'Property changed. Reload before saving again.',
+        409
+      );
+    }
+
+    const oldStatus = locked.status;
+
+    if (!['draft', 'published', 'archived'].includes(newStatus)) {
+      throw new AppError(
+        'Invalid property status.',
+        400
+      );
+    }
+
+    if (newStatus === 'published' &&
+        Number(locked.is_expired) === 1) {
+      throw new AppError(
+        'Expired property cannot be published. Update its expiry date first.',
+        409
+      );
+    }
+
+    if (oldStatus === newStatus) {
+      const bundle = await findAdminPropertyById(id, connection);
+
+      if (ownsTransaction) await connection.commit();
+
+      return bundle;
+    }
+
+    await claimPropertyVersion(connection, id, existingProperty.row_version);
 
     // 1. Update status and lifecycle timestamps
     if (newStatus === 'published') {
@@ -856,6 +946,7 @@ async function updatePropertyStatusTransaction(id, newStatus, reason, existingPr
           SET
             status = 'published',
             published_at = COALESCE(published_at, NOW()),
+            archived_at = NULL,
             updated_by_clerk_user_id = ?
           WHERE id = ? AND deleted_at IS NULL
         `,
@@ -879,6 +970,7 @@ async function updatePropertyStatusTransaction(id, newStatus, reason, existingPr
           UPDATE properties
           SET
             status = 'draft',
+            archived_at = NULL,
             updated_by_clerk_user_id = ?
           WHERE id = ? AND deleted_at IS NULL
         `,
@@ -904,6 +996,7 @@ async function updatePropertyStatusTransaction(id, newStatus, reason, existingPr
     await connection.query(
       `
         INSERT INTO admin_activity_logs (
+          request_id,
           clerk_user_id,
           action,
           entity_type,
@@ -912,9 +1005,10 @@ async function updatePropertyStatusTransaction(id, newStatus, reason, existingPr
           new_values,
           ip_address,
           user_agent
-        ) VALUES (?, 'update_property_status', 'property', ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, 'update_property_status', 'property', ?, ?, ?, ?, ?)
       `,
       [
+        getAuditRequestId(),
         adminContext.clerkUserId,
         id,
         JSON.stringify({ status: oldStatus }),
@@ -924,13 +1018,15 @@ async function updatePropertyStatusTransaction(id, newStatus, reason, existingPr
       ]
     );
 
-    await connection.commit();
-    return id;
+    const bundle = await findAdminPropertyById(id, connection);
+    if (ownsTransaction) await connection.commit();
+
+    return bundle;
   } catch (error) {
-    await connection.rollback();
+    if (ownsTransaction) await connection.rollback();
     throw error;
   } finally {
-    connection.release();
+    if (ownsTransaction) connection.release();
   }
 }
 
@@ -984,7 +1080,12 @@ async function findProjectsWithUnitTypes() {
   }));
 }
 
+async function executePropertyMutation(input, perform) {
+  return executeIdempotentMutation(pool, input, perform);
+}
+
 module.exports = {
+  executePropertyMutation,
   findAdminProperties,
   findAdminPropertyById,
   findActivePropertyTypeById,

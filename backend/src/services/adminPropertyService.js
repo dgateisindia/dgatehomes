@@ -1,3 +1,4 @@
+const { validateProjectAssociation } = require('../utils/projectAssociationValidator');
 const AppError = require('../utils/appError');
 const { slugifyTitle } = require('../utils/slugHelper');
 const {
@@ -7,66 +8,47 @@ const {
 } = require('../utils/adminPropertyValidator');
 const adminPropertyRepository = require('../repositories/adminPropertyRepository');
 
+function assertPropertyVersion(rawBody, property) {
+    const supplied = rawBody?.row_version;
+
+    if (!(typeof supplied === 'string' ||
+          Number.isSafeInteger(supplied)) ||
+        !/^[1-9][0-9]{0,19}$/.test(String(supplied)) ||
+        BigInt(supplied) > 18446744073709551615n) {
+
+        throw new AppError(
+            'Valid row_version is required. Reload the property.',
+            400
+        );
+    }
+
+    if (String(supplied) !== String(property.row_version)) {
+        throw new AppError(
+            'Property changed. Reload before saving again.',
+            409
+        );
+    }
+}
+
 /**
  * Validates all foreign-key references in a property payload before transaction execution.
  */
-async function validateAndResolveForeignKeys(data) {
+async function validateAndResolveForeignKeys(data, existing = null, connection = undefined) {
   // 1. Validate property_type_id
-  const propertyType = await adminPropertyRepository.findActivePropertyTypeById(
-    data.property_type_id
-  );
-  if (!propertyType) {
-    throw new AppError('Invalid or inactive property_type_id', 400);
-  }
-  data.property_type_name = propertyType.name;
+  // Property type is resolved under the transaction lock.
 
-  // 2. Validate project_id if provided
-  if (data.project_id !== null) {
-    const project = await adminPropertyRepository.findProjectById(data.project_id);
-    if (!project) {
-      throw new AppError('Invalid project_id: project does not exist', 400);
-    }
-  }
-
-  // 3. Validate project_unit_type_id if provided
-  if (data.project_unit_type_id !== null) {
-    const unitType = await adminPropertyRepository.findProjectUnitTypeById(
-      data.project_unit_type_id
-    );
-    if (!unitType) {
-      throw new AppError('Invalid project_unit_type_id: unit type does not exist', 400);
-    }
-
-    if (data.project_id !== null && Number(unitType.project_id) !== Number(data.project_id)) {
-      throw new AppError(
-        'project_unit_type_id does not belong to the specified project_id',
-        400
-      );
-    }
-
-    // Automatically link project_id if only unit_type_id was supplied
-    if (data.project_id === null) {
-      data.project_id = Number(unitType.project_id);
-    }
-  }
+  await validateProjectAssociation(data, existing, {
+    findProject: (id) =>
+      adminPropertyRepository.findProjectById(id, connection),
+    findUnit: (id) =>
+      adminPropertyRepository.findProjectUnitTypeById(id, connection),
+  });
 
   // 4. Validate amenity_ids
-  if (data.amenity_ids && data.amenity_ids.length > 0) {
-    const validAmenityIds = await adminPropertyRepository.findValidActiveAmenityIds(
-      data.amenity_ids
-    );
-    if (validAmenityIds.length !== data.amenity_ids.length) {
-      throw new AppError('One or more amenity_ids are invalid or inactive', 400);
-    }
-  }
+  // Amenity associations are validated in the transaction.
 
   // 5. Validate tag_ids
-  if (data.tag_ids && data.tag_ids.length > 0) {
-    const validTagIds = await adminPropertyRepository.findValidActiveTagIds(data.tag_ids);
-    if (validTagIds.length !== data.tag_ids.length) {
-      throw new AppError('One or more tag_ids are invalid or inactive', 400);
-    }
-  }
+  // Tag associations are validated in the transaction.
 }
 
 /**
@@ -118,33 +100,34 @@ async function getAdminPropertyById(rawId) {
 /**
  * Creates a new property in draft status within a MySQL transaction.
  */
-async function createAdminProperty(rawBody, adminContext) {
+async function createAdminPropertyInternal(rawBody, adminContext, connection = undefined) {
   const validation = validateAdminPropertyPayload(rawBody);
   if (!validation.isValid) {
     throw new AppError(validation.errors.join('; '), 400);
   }
 
   const data = validation.data;
-  await validateAndResolveForeignKeys(data);
+  await validateAndResolveForeignKeys(data, null, connection);
   data.baseSlug = slugifyTitle(data.title);
 
-  const propertyId = await adminPropertyRepository.createPropertyTransaction(data, adminContext);
-  return adminPropertyRepository.findAdminPropertyById(propertyId);
+  const propertyId = await adminPropertyRepository.createPropertyTransaction(data, adminContext, connection);
+  return adminPropertyRepository.findAdminPropertyById(propertyId, connection);
 }
 
 /**
  * Updates an existing property, mappings, price history, and activity log within a MySQL transaction.
  */
-async function updateAdminProperty(rawId, rawBody, adminContext) {
+async function updateAdminPropertyInternal(rawId, rawBody, adminContext, connection = undefined) {
   const id = Number(rawId);
   if (!Number.isInteger(id) || id < 1) {
     throw new AppError('Property ID must be a valid positive integer', 400);
   }
 
-  const existingBundle = await adminPropertyRepository.findAdminPropertyById(id);
+  const existingBundle = await adminPropertyRepository.findAdminPropertyById(id, connection);
   if (!existingBundle) {
     throw new AppError('Property not found', 404);
   }
+  assertPropertyVersion(rawBody, existingBundle.property);
 
   const validation = validateAdminPropertyPayload(rawBody);
   if (!validation.isValid) {
@@ -152,32 +135,33 @@ async function updateAdminProperty(rawId, rawBody, adminContext) {
   }
 
   const data = validation.data;
-  await validateAndResolveForeignKeys(data);
+  await validateAndResolveForeignKeys(data, existingBundle.property, connection);
   data.baseSlug = slugifyTitle(data.title);
 
-  await adminPropertyRepository.updatePropertyTransaction(
+  return adminPropertyRepository.updatePropertyTransaction(
     id,
     data,
     existingBundle,
-    adminContext
+    adminContext,
+    connection
   );
 
-  return adminPropertyRepository.findAdminPropertyById(id);
 }
 
 /**
  * Updates a property's status (draft | published | archived) within a MySQL transaction.
  */
-async function updateAdminPropertyStatus(rawId, rawBody, adminContext) {
+async function updateAdminPropertyStatusInternal(rawId, rawBody, adminContext, connection = undefined) {
   const id = Number(rawId);
   if (!Number.isInteger(id) || id < 1) {
     throw new AppError('Property ID must be a valid positive integer', 400);
   }
 
-  const existingBundle = await adminPropertyRepository.findAdminPropertyById(id);
+  const existingBundle = await adminPropertyRepository.findAdminPropertyById(id, connection);
   if (!existingBundle) {
     throw new AppError('Property not found', 404);
   }
+  assertPropertyVersion(rawBody, existingBundle.property);
 
   const validation = validateStatusUpdatePayload(rawBody);
   if (!validation.isValid) {
@@ -186,15 +170,15 @@ async function updateAdminPropertyStatus(rawId, rawBody, adminContext) {
 
   const { status, reason } = validation.data;
 
-  await adminPropertyRepository.updatePropertyStatusTransaction(
+  return adminPropertyRepository.updatePropertyStatusTransaction(
     id,
     status,
     reason,
     existingBundle.property,
-    adminContext
+    adminContext,
+    connection
   );
 
-  return adminPropertyRepository.findAdminPropertyById(id);
 }
 
 /**
@@ -209,6 +193,101 @@ async function getAdminTags() {
  */
 async function getAdminProjects() {
   return adminPropertyRepository.findProjectsWithUnitTypes();
+}
+
+function parseMutationPropertyId(rawId) {
+  if (!(typeof rawId === "string" || Number.isSafeInteger(rawId)) ||
+      !/^[1-9][0-9]*$/.test(String(rawId)) ||
+      !Number.isSafeInteger(Number(rawId))) {
+    throw new AppError("Invalid property identity.", 400);
+  }
+
+  return String(rawId);
+}
+
+async function runPropertyMutation(operation, targetId, rawBody, adminContext, work) {
+  if (adminContext?.idempotencyKey == null) {
+    return work(undefined);
+  }
+
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    throw new AppError("Invalid property mutation payload.", 400);
+  }
+
+  const result = await adminPropertyRepository.executePropertyMutation({
+    actorClerkId: adminContext.clerkUserId,
+    operation,
+    idempotencyKey: adminContext.idempotencyKey,
+    payload: {
+      targetId,
+      body: rawBody
+    }
+  }, async connection => {
+    const bundle = await work(connection);
+
+    if (!bundle || !bundle.property || bundle.property.id == null ||
+        bundle.property.row_version == null) {
+      throw new Error("Property mutation receipt could not be verified.");
+    }
+
+    const entityId = String(bundle.property.id);
+
+    if (targetId !== null && entityId !== targetId) {
+      throw new Error("Property mutation target mismatch.");
+    }
+
+    return {
+      entityId,
+      entityType: "property",
+      version: String(bundle.property.row_version)
+    };
+  });
+
+  const receipt = result.receipt;
+
+  if (!receipt || receipt.entityType !== "property" ||
+      (targetId !== null && receipt.entityId !== targetId)) {
+    throw new Error("Invalid property mutation receipt.");
+  }
+
+  const bundle = await adminPropertyRepository.findAdminPropertyById(
+    receipt.entityId
+  );
+
+  if (!bundle || String(bundle.property?.id) !== receipt.entityId) {
+    throw new AppError("Previously saved property is unavailable.", 404);
+  }
+
+  return bundle;
+}
+
+async function createAdminProperty(rawBody, adminContext) {
+  return runPropertyMutation(
+    "property.create", null, rawBody, adminContext,
+    connection => createAdminPropertyInternal(rawBody, adminContext, connection)
+  );
+}
+
+async function updateAdminProperty(rawId, rawBody, adminContext) {
+  const targetId = adminContext?.idempotencyKey != null
+    ? parseMutationPropertyId(rawId)
+    : null;
+
+  return runPropertyMutation(
+    "property.update", targetId, rawBody, adminContext,
+    connection => updateAdminPropertyInternal(rawId, rawBody, adminContext, connection)
+  );
+}
+
+async function updateAdminPropertyStatus(rawId, rawBody, adminContext) {
+  const targetId = adminContext?.idempotencyKey != null
+    ? parseMutationPropertyId(rawId)
+    : null;
+
+  return runPropertyMutation(
+    "property.status", targetId, rawBody, adminContext,
+    connection => updateAdminPropertyStatusInternal(rawId, rawBody, adminContext, connection)
+  );
 }
 
 module.exports = {

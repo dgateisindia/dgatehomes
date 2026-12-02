@@ -1,4 +1,6 @@
+const { createMutationIdentity } = require('../utils/adminMutationIdempotency');
 const AppError = require('../utils/appError');
+const { parseMasterId, parseMasterBoolean, parseMasterDate, validateMasterPayload, requireMasterActor } = require('../utils/masterDataValidator');
 const adminMasterDataRepository = require('../repositories/adminMasterDataRepository');
 const adminPropertyRepository = require('../repositories/adminPropertyRepository');
 
@@ -23,11 +25,7 @@ function slugify(text) {
  * Validates integer ID parameter.
  */
 function parseId(rawId, label = 'ID') {
-  const id = Number(rawId);
-  if (!Number.isInteger(id) || id < 1) {
-    throw new AppError(`${label} must be a valid positive integer.`, 400);
-  }
-  return id;
+  return parseMasterId(rawId, label);
 }
 
 /**
@@ -52,12 +50,7 @@ function toYmd(val) {
  * Validates date string YYYY-MM-DD.
  */
 function validateDateString(val, fieldName) {
-  if (!val) return null;
-  const ymd = toYmd(val);
-  if (!ymd) {
-    throw new AppError(`${fieldName} must be a valid date in YYYY-MM-DD format.`, 400);
-  }
-  return ymd;
+  return parseMasterDate(val, fieldName);
 }
 
 /* ==========================================================================
@@ -68,7 +61,9 @@ async function listAmenities(filters = {}) {
   return adminMasterDataRepository.findAmenities(filters);
 }
 
-async function createAmenity(payload = {}, adminContext) {
+async function createAmenityInternal(payload = {}, adminContext, adminMasterDataRepository) {
+  requireMasterActor(adminContext);
+  payload = validateMasterPayload(payload, "amenity");
   const name = payload.name ? String(payload.name).trim() : '';
   if (!name || name.length < 2 || name.length > 150) {
     throw new AppError('Amenity name is required (between 2 and 150 characters).', 400);
@@ -94,6 +89,10 @@ async function createAmenity(payload = {}, adminContext) {
     sort_order: Number.isInteger(Number(payload.sort_order)) ? Math.max(0, Number(payload.sort_order)) : 0,
   });
 
+  if (!amenity || amenity.id == null) {
+    throw new AppError('Master record creation could not be verified.', 500);
+  }
+
   await adminMasterDataRepository.logMasterDataActivity({
     clerkUserId: adminContext.clerkUserId,
     action: 'AMENITY_CREATE',
@@ -107,7 +106,9 @@ async function createAmenity(payload = {}, adminContext) {
   return amenity;
 }
 
-async function updateAmenity(rawId, payload = {}, adminContext) {
+async function updateAmenityInternal(rawId, payload = {}, adminContext, adminMasterDataRepository) {
+  requireMasterActor(adminContext);
+  payload = validateMasterPayload(payload, "amenity");
   const id = parseId(rawId, 'Amenity ID');
   const existing = await adminMasterDataRepository.findAmenityById(id);
   if (!existing) {
@@ -138,6 +139,10 @@ async function updateAmenity(rawId, payload = {}, adminContext) {
     sort_order: payload.sort_order !== undefined ? Math.max(0, Number(payload.sort_order) || 0) : existing.sort_order,
   });
 
+  if (!updated || updated.id == null) {
+    throw new AppError('Master record update could not be verified.', 500);
+  }
+
   await adminMasterDataRepository.logMasterDataActivity({
     clerkUserId: adminContext.clerkUserId,
     action: 'AMENITY_UPDATE',
@@ -152,7 +157,9 @@ async function updateAmenity(rawId, payload = {}, adminContext) {
   return updated;
 }
 
-async function toggleAmenityStatus(rawId, isActive, adminContext) {
+async function toggleAmenityStatusInternal(rawId, isActive, adminContext, adminMasterDataRepository) {
+  requireMasterActor(adminContext);
+  isActive = parseMasterBoolean(isActive);
   const id = parseId(rawId, 'Amenity ID');
   const existing = await adminMasterDataRepository.findAmenityById(id);
   if (!existing) {
@@ -160,6 +167,10 @@ async function toggleAmenityStatus(rawId, isActive, adminContext) {
   }
 
   const updated = await adminMasterDataRepository.updateAmenityStatus(id, Boolean(isActive));
+
+  if (!updated || updated.id == null) {
+    throw new AppError('Master record update could not be verified.', 500);
+  }
 
   await adminMasterDataRepository.logMasterDataActivity({
     clerkUserId: adminContext.clerkUserId,
@@ -183,7 +194,9 @@ async function listPropertyTypes(filters = {}) {
   return adminMasterDataRepository.findPropertyTypes(filters);
 }
 
-async function createPropertyType(payload = {}, adminContext) {
+async function createPropertyTypeInternal(payload = {}, adminContext, adminMasterDataRepository) {
+  requireMasterActor(adminContext);
+  payload = validateMasterPayload(payload, "propertyType");
   const name = payload.name ? String(payload.name).trim() : '';
   if (!name || name.length < 2 || name.length > 120) {
     throw new AppError('Property type name is required (between 2 and 120 characters).', 400);
@@ -212,6 +225,10 @@ async function createPropertyType(payload = {}, adminContext) {
     sort_order: Number.isInteger(Number(payload.sort_order)) ? Math.max(0, Number(payload.sort_order)) : 0,
   });
 
+  if (!propertyType || propertyType.id == null) {
+    throw new AppError('Master record creation could not be verified.', 500);
+  }
+
   await adminMasterDataRepository.logMasterDataActivity({
     clerkUserId: adminContext.clerkUserId,
     action: 'PROPERTY_TYPE_CREATE',
@@ -225,7 +242,9 @@ async function createPropertyType(payload = {}, adminContext) {
   return propertyType;
 }
 
-async function updatePropertyType(rawId, payload = {}, adminContext) {
+async function updatePropertyTypeInternal(rawId, payload = {}, adminContext, adminMasterDataRepository) {
+  requireMasterActor(adminContext);
+  payload = validateMasterPayload(payload, "propertyType");
   const id = parseId(rawId, 'Property Type ID');
   const existing = await adminMasterDataRepository.findPropertyTypeById(id);
   if (!existing) {
@@ -260,6 +279,10 @@ async function updatePropertyType(rawId, payload = {}, adminContext) {
     sort_order: payload.sort_order !== undefined ? Math.max(0, Number(payload.sort_order) || 0) : existing.sort_order,
   });
 
+  if (!updated || updated.id == null) {
+    throw new AppError('Master record update could not be verified.', 500);
+  }
+
   await adminMasterDataRepository.logMasterDataActivity({
     clerkUserId: adminContext.clerkUserId,
     action: 'PROPERTY_TYPE_UPDATE',
@@ -274,7 +297,9 @@ async function updatePropertyType(rawId, payload = {}, adminContext) {
   return updated;
 }
 
-async function togglePropertyTypeStatus(rawId, isActive, adminContext) {
+async function togglePropertyTypeStatusInternal(rawId, isActive, adminContext, adminMasterDataRepository) {
+  requireMasterActor(adminContext);
+  isActive = parseMasterBoolean(isActive);
   const id = parseId(rawId, 'Property Type ID');
   const existing = await adminMasterDataRepository.findPropertyTypeById(id);
   if (!existing) {
@@ -282,6 +307,10 @@ async function togglePropertyTypeStatus(rawId, isActive, adminContext) {
   }
 
   const updated = await adminMasterDataRepository.updatePropertyTypeStatus(id, Boolean(isActive));
+
+  if (!updated || updated.id == null) {
+    throw new AppError('Master record update could not be verified.', 500);
+  }
 
   await adminMasterDataRepository.logMasterDataActivity({
     clerkUserId: adminContext.clerkUserId,
@@ -305,7 +334,9 @@ async function listTags(filters = {}) {
   return adminMasterDataRepository.findTags(filters);
 }
 
-async function createTag(payload = {}, adminContext) {
+async function createTagInternal(payload = {}, adminContext, adminMasterDataRepository) {
+  requireMasterActor(adminContext);
+  payload = validateMasterPayload(payload, "tag");
   const name = payload.name ? String(payload.name).trim() : '';
   if (!name || name.length < 2 || name.length > 120) {
     throw new AppError('Tag name is required (between 2 and 120 characters).', 400);
@@ -328,6 +359,10 @@ async function createTag(payload = {}, adminContext) {
     sort_order: Number.isInteger(Number(payload.sort_order)) ? Math.max(0, Number(payload.sort_order)) : 0,
   });
 
+  if (!tag || tag.id == null) {
+    throw new AppError('Master record creation could not be verified.', 500);
+  }
+
   await adminMasterDataRepository.logMasterDataActivity({
     clerkUserId: adminContext.clerkUserId,
     action: 'TAG_CREATE',
@@ -341,7 +376,9 @@ async function createTag(payload = {}, adminContext) {
   return tag;
 }
 
-async function updateTag(rawId, payload = {}, adminContext) {
+async function updateTagInternal(rawId, payload = {}, adminContext, adminMasterDataRepository) {
+  requireMasterActor(adminContext);
+  payload = validateMasterPayload(payload, "tag");
   const id = parseId(rawId, 'Tag ID');
   const existing = await adminMasterDataRepository.findTagById(id);
   if (!existing) {
@@ -370,6 +407,10 @@ async function updateTag(rawId, payload = {}, adminContext) {
     sort_order: payload.sort_order !== undefined ? Math.max(0, Number(payload.sort_order) || 0) : existing.sort_order,
   });
 
+  if (!updated || updated.id == null) {
+    throw new AppError('Master record update could not be verified.', 500);
+  }
+
   await adminMasterDataRepository.logMasterDataActivity({
     clerkUserId: adminContext.clerkUserId,
     action: 'TAG_UPDATE',
@@ -384,7 +425,9 @@ async function updateTag(rawId, payload = {}, adminContext) {
   return updated;
 }
 
-async function toggleTagStatus(rawId, isActive, adminContext) {
+async function toggleTagStatusInternal(rawId, isActive, adminContext, adminMasterDataRepository) {
+  requireMasterActor(adminContext);
+  isActive = parseMasterBoolean(isActive);
   const id = parseId(rawId, 'Tag ID');
   const existing = await adminMasterDataRepository.findTagById(id);
   if (!existing) {
@@ -392,6 +435,10 @@ async function toggleTagStatus(rawId, isActive, adminContext) {
   }
 
   const updated = await adminMasterDataRepository.updateTagStatus(id, Boolean(isActive));
+
+  if (!updated || updated.id == null) {
+    throw new AppError('Master record update could not be verified.', 500);
+  }
 
   await adminMasterDataRepository.logMasterDataActivity({
     clerkUserId: adminContext.clerkUserId,
@@ -427,7 +474,9 @@ async function getProjectById(rawId) {
   return project;
 }
 
-async function createProject(payload = {}, adminContext) {
+async function createProjectInternal(payload = {}, adminContext, adminMasterDataRepository) {
+  requireMasterActor(adminContext);
+  payload = validateMasterPayload(payload, "project");
   const name = payload.name ? String(payload.name).trim() : '';
   if (!name || name.length < 2 || name.length > 200) {
     throw new AppError('Project name is required (between 2 and 200 characters).', 400);
@@ -460,6 +509,10 @@ async function createProject(payload = {}, adminContext) {
     status,
   });
 
+  if (!project || project.id == null) {
+    throw new AppError('Master record creation could not be verified.', 500);
+  }
+
   await adminMasterDataRepository.logMasterDataActivity({
     clerkUserId: adminContext.clerkUserId,
     action: 'PROJECT_CREATE',
@@ -473,7 +526,9 @@ async function createProject(payload = {}, adminContext) {
   return project;
 }
 
-async function updateProject(rawId, payload = {}, adminContext) {
+async function updateProjectInternal(rawId, payload = {}, adminContext, adminMasterDataRepository) {
+  requireMasterActor(adminContext);
+  payload = validateMasterPayload(payload, "project");
   const id = parseId(rawId, 'Project ID');
   const existing = await adminMasterDataRepository.findProjectById(id);
   if (!existing) {
@@ -506,6 +561,10 @@ async function updateProject(rawId, payload = {}, adminContext) {
     possession_date: possessionDate,
   });
 
+  if (!updated || updated.id == null) {
+    throw new AppError('Master record update could not be verified.', 500);
+  }
+
   await adminMasterDataRepository.logMasterDataActivity({
     clerkUserId: adminContext.clerkUserId,
     action: 'PROJECT_UPDATE',
@@ -520,7 +579,12 @@ async function updateProject(rawId, payload = {}, adminContext) {
   return updated;
 }
 
-async function updateProjectStatus(rawId, newStatus, adminContext) {
+async function updateProjectStatusInternal(rawId, newStatus, adminContext, adminMasterDataRepository) {
+  requireMasterActor(adminContext);
+
+  if (typeof newStatus !== 'string') {
+    throw new AppError('Invalid project status.', 400);
+  }
   const id = parseId(rawId, 'Project ID');
   const existing = await adminMasterDataRepository.findProjectById(id);
   if (!existing) {
@@ -533,6 +597,10 @@ async function updateProjectStatus(rawId, newStatus, adminContext) {
   }
 
   const updated = await adminMasterDataRepository.updateProjectStatus(id, status);
+
+  if (!updated || updated.id == null) {
+    throw new AppError('Master record update could not be verified.', 500);
+  }
 
   await adminMasterDataRepository.logMasterDataActivity({
     clerkUserId: adminContext.clerkUserId,
@@ -561,7 +629,9 @@ async function listProjectUnitTypes(rawProjectId) {
   return adminMasterDataRepository.findUnitTypesByProjectId(projectId);
 }
 
-async function createProjectUnitType(rawProjectId, payload = {}, adminContext) {
+async function createProjectUnitTypeInternal(rawProjectId, payload = {}, adminContext, adminMasterDataRepository) {
+  requireMasterActor(adminContext);
+  payload = validateMasterPayload(payload, "unitType");
   const projectId = parseId(rawProjectId, 'Project ID');
   const project = await adminMasterDataRepository.findProjectById(projectId);
   if (!project) {
@@ -573,17 +643,17 @@ async function createProjectUnitType(rawProjectId, payload = {}, adminContext) {
     throw new AppError('Unit type name is required (between 2 and 120 characters).', 400);
   }
 
-  const bedrooms = payload.bedrooms !== undefined && payload.bedrooms !== '' ? Number(payload.bedrooms) : null;
+  const bedrooms = payload.bedrooms ?? null;
   if (bedrooms !== null && (!Number.isInteger(bedrooms) || bedrooms < 0 || bedrooms > 100)) {
     throw new AppError('Bedrooms must be an integer between 0 and 100.', 400);
   }
 
-  const bathrooms = payload.bathrooms !== undefined && payload.bathrooms !== '' ? Number(payload.bathrooms) : null;
+  const bathrooms = payload.bathrooms ?? null;
   if (bathrooms !== null && (!Number.isInteger(bathrooms) || bathrooms < 0 || bathrooms > 100)) {
     throw new AppError('Bathrooms must be an integer between 0 and 100.', 400);
   }
 
-  const area = payload.area !== undefined && payload.area !== '' ? Number(payload.area) : null;
+  const area = payload.area ?? null;
   if (area !== null && (Number.isNaN(area) || area <= 0)) {
     throw new AppError('Area must be a positive number.', 400);
   }
@@ -593,17 +663,17 @@ async function createProjectUnitType(rawProjectId, payload = {}, adminContext) {
     throw new AppError(`Invalid area unit "${areaUnit}". Allowed: ${VALID_AREA_UNITS.join(', ')}.`, 400);
   }
 
-  const basePrice = payload.base_price !== undefined && payload.base_price !== '' ? Number(payload.base_price) : null;
+  const basePrice = payload.base_price ?? null;
   if (basePrice !== null && (Number.isNaN(basePrice) || basePrice < 0)) {
     throw new AppError('Base price must be a non-negative number.', 400);
   }
 
-  const unitsTotal = payload.units_total !== undefined && payload.units_total !== '' ? Number(payload.units_total) : null;
+  const unitsTotal = payload.units_total ?? null;
   if (unitsTotal !== null && (!Number.isInteger(unitsTotal) || unitsTotal < 0)) {
     throw new AppError('Total units must be a non-negative integer.', 400);
   }
 
-  const unitsAvailable = payload.units_available !== undefined && payload.units_available !== '' ? Number(payload.units_available) : null;
+  const unitsAvailable = payload.units_available ?? null;
   if (unitsAvailable !== null && (!Number.isInteger(unitsAvailable) || unitsAvailable < 0)) {
     throw new AppError('Available units must be a non-negative integer.', 400);
   }
@@ -627,6 +697,10 @@ async function createProjectUnitType(rawProjectId, payload = {}, adminContext) {
     possession_date: possessionDate,
   });
 
+  if (!unitType || unitType.id == null) {
+    throw new AppError('Master record creation could not be verified.', 500);
+  }
+
   await adminMasterDataRepository.logMasterDataActivity({
     clerkUserId: adminContext.clerkUserId,
     action: 'PROJECT_UNIT_TYPE_CREATE',
@@ -640,9 +714,18 @@ async function createProjectUnitType(rawProjectId, payload = {}, adminContext) {
   return unitType;
 }
 
-async function updateProjectUnitType(rawProjectId, rawUnitTypeId, payload = {}, adminContext) {
+async function updateProjectUnitTypeInternal(rawProjectId, rawUnitTypeId, payload = {}, adminContext, adminMasterDataRepository) {
+  requireMasterActor(adminContext);
+  payload = validateMasterPayload(payload, "unitType");
   const projectId = parseId(rawProjectId, 'Project ID');
   const unitTypeId = parseId(rawUnitTypeId, 'Unit Type ID');
+
+  const lockedProject =
+    await adminMasterDataRepository.findProjectById(projectId);
+
+  if (!lockedProject) {
+    throw new AppError('Project not found.', 404);
+  }
 
   const existing = await adminMasterDataRepository.findUnitTypeByIdAndProjectId(unitTypeId, projectId);
   if (!existing) {
@@ -654,17 +737,17 @@ async function updateProjectUnitType(rawProjectId, rawUnitTypeId, payload = {}, 
     throw new AppError('Unit type name must be between 2 and 120 characters.', 400);
   }
 
-  const bedrooms = payload.bedrooms !== undefined ? (payload.bedrooms !== '' ? Number(payload.bedrooms) : null) : existing.bedrooms;
+  const bedrooms = payload.bedrooms !== undefined ? (payload.bedrooms ?? null) : existing.bedrooms;
   if (bedrooms !== null && (!Number.isInteger(bedrooms) || bedrooms < 0 || bedrooms > 100)) {
     throw new AppError('Bedrooms must be an integer between 0 and 100.', 400);
   }
 
-  const bathrooms = payload.bathrooms !== undefined ? (payload.bathrooms !== '' ? Number(payload.bathrooms) : null) : existing.bathrooms;
+  const bathrooms = payload.bathrooms !== undefined ? (payload.bathrooms ?? null) : existing.bathrooms;
   if (bathrooms !== null && (!Number.isInteger(bathrooms) || bathrooms < 0 || bathrooms > 100)) {
     throw new AppError('Bathrooms must be an integer between 0 and 100.', 400);
   }
 
-  const area = payload.area !== undefined ? (payload.area !== '' ? Number(payload.area) : null) : existing.area;
+  const area = payload.area !== undefined ? (payload.area ?? null) : existing.area;
   if (area !== null && (Number.isNaN(area) || area <= 0)) {
     throw new AppError('Area must be a positive number.', 400);
   }
@@ -674,17 +757,17 @@ async function updateProjectUnitType(rawProjectId, rawUnitTypeId, payload = {}, 
     throw new AppError(`Invalid area unit "${areaUnit}". Allowed: ${VALID_AREA_UNITS.join(', ')}.`, 400);
   }
 
-  const basePrice = payload.base_price !== undefined ? (payload.base_price !== '' ? Number(payload.base_price) : null) : existing.base_price;
+  const basePrice = payload.base_price !== undefined ? (payload.base_price ?? null) : existing.base_price;
   if (basePrice !== null && (Number.isNaN(basePrice) || basePrice < 0)) {
     throw new AppError('Base price must be a non-negative number.', 400);
   }
 
-  const unitsTotal = payload.units_total !== undefined ? (payload.units_total !== '' ? Number(payload.units_total) : null) : existing.units_total;
+  const unitsTotal = payload.units_total !== undefined ? (payload.units_total ?? null) : existing.units_total;
   if (unitsTotal !== null && (!Number.isInteger(unitsTotal) || unitsTotal < 0)) {
     throw new AppError('Total units must be a non-negative integer.', 400);
   }
 
-  const unitsAvailable = payload.units_available !== undefined ? (payload.units_available !== '' ? Number(payload.units_available) : null) : existing.units_available;
+  const unitsAvailable = payload.units_available !== undefined ? (payload.units_available ?? null) : existing.units_available;
   if (unitsAvailable !== null && (!Number.isInteger(unitsAvailable) || unitsAvailable < 0)) {
     throw new AppError('Available units must be a non-negative integer.', 400);
   }
@@ -707,6 +790,10 @@ async function updateProjectUnitType(rawProjectId, rawUnitTypeId, payload = {}, 
     possession_date: possessionDate,
   });
 
+  if (!updated || updated.id == null) {
+    throw new AppError('Master record update could not be verified.', 500);
+  }
+
   await adminMasterDataRepository.logMasterDataActivity({
     clerkUserId: adminContext.clerkUserId,
     action: 'PROJECT_UNIT_TYPE_UPDATE',
@@ -719,6 +806,263 @@ async function updateProjectUnitType(rawProjectId, rawUnitTypeId, payload = {}, 
   });
 
   return updated;
+}
+
+async function runMasterMutation(spec, args, work) {
+  if (args.length !== spec.argumentCount) {
+    throw new AppError("Invalid master mutation arguments.", 400);
+  }
+
+  const adminContext = args[args.length - 1];
+  requireMasterActor(adminContext);
+
+  if (adminContext.idempotencyKey == null) {
+    return adminMasterDataRepository.withMasterTransaction(work);
+  }
+
+  const businessArgs = args.slice(0, -1);
+  let projectId = null;
+  let targetId = null;
+
+  if (spec.mode === "update") {
+    targetId = String(parseId(businessArgs[0]));
+  }
+
+  if (spec.mode === "unitCreate" || spec.mode === "unitUpdate") {
+    projectId = String(parseId(businessArgs[0], "Project ID"));
+  }
+
+  if (spec.mode === "unitUpdate") {
+    targetId = String(parseId(businessArgs[1], "Unit Type ID"));
+  }
+
+  const identity = createMutationIdentity({
+    actorClerkId: adminContext.clerkUserId,
+    operation: spec.operation,
+    idempotencyKey: adminContext.idempotencyKey,
+    payload: {
+      projectId,
+      targetId,
+      value: businessArgs[businessArgs.length - 1]
+    }
+  });
+
+  return adminMasterDataRepository.withMasterTransaction(work, {
+    identity,
+    entityType: spec.entityType,
+
+    async readReceipt(tx, receipt) {
+      if (targetId !== null && receipt.entityId !== targetId) {
+        throw new Error("Master receipt target mismatch.");
+      }
+
+      const result = projectId === null
+        ? await tx[spec.reader](receipt.entityId)
+        : await tx[spec.reader](receipt.entityId, projectId);
+
+      if (!result || String(result.id) !== receipt.entityId) {
+        throw new AppError("The previously saved master record is unavailable.", 404);
+      }
+
+      return result;
+    }
+  });
+}
+
+async function createAmenity(...args) {
+  return runMasterMutation(
+    {
+      operation: "amenity.create",
+      entityType: "amenity",
+      reader: "findAmenityById",
+      argumentCount: 2,
+      mode: "create"
+    },
+    args,
+    tx => createAmenityInternal(...args, tx)
+  );
+}
+
+async function updateAmenity(...args) {
+  return runMasterMutation(
+    {
+      operation: "amenity.update",
+      entityType: "amenity",
+      reader: "findAmenityById",
+      argumentCount: 3,
+      mode: "update"
+    },
+    args,
+    tx => updateAmenityInternal(...args, tx)
+  );
+}
+
+async function toggleAmenityStatus(...args) {
+  return runMasterMutation(
+    {
+      operation: "amenity.status",
+      entityType: "amenity",
+      reader: "findAmenityById",
+      argumentCount: 3,
+      mode: "update"
+    },
+    args,
+    tx => toggleAmenityStatusInternal(...args, tx)
+  );
+}
+
+async function createPropertyType(...args) {
+  return runMasterMutation(
+    {
+      operation: "property_type.create",
+      entityType: "property_type",
+      reader: "findPropertyTypeById",
+      argumentCount: 2,
+      mode: "create"
+    },
+    args,
+    tx => createPropertyTypeInternal(...args, tx)
+  );
+}
+
+async function updatePropertyType(...args) {
+  return runMasterMutation(
+    {
+      operation: "property_type.update",
+      entityType: "property_type",
+      reader: "findPropertyTypeById",
+      argumentCount: 3,
+      mode: "update"
+    },
+    args,
+    tx => updatePropertyTypeInternal(...args, tx)
+  );
+}
+
+async function togglePropertyTypeStatus(...args) {
+  return runMasterMutation(
+    {
+      operation: "property_type.status",
+      entityType: "property_type",
+      reader: "findPropertyTypeById",
+      argumentCount: 3,
+      mode: "update"
+    },
+    args,
+    tx => togglePropertyTypeStatusInternal(...args, tx)
+  );
+}
+
+async function createTag(...args) {
+  return runMasterMutation(
+    {
+      operation: "tag.create",
+      entityType: "tag",
+      reader: "findTagById",
+      argumentCount: 2,
+      mode: "create"
+    },
+    args,
+    tx => createTagInternal(...args, tx)
+  );
+}
+
+async function updateTag(...args) {
+  return runMasterMutation(
+    {
+      operation: "tag.update",
+      entityType: "tag",
+      reader: "findTagById",
+      argumentCount: 3,
+      mode: "update"
+    },
+    args,
+    tx => updateTagInternal(...args, tx)
+  );
+}
+
+async function toggleTagStatus(...args) {
+  return runMasterMutation(
+    {
+      operation: "tag.status",
+      entityType: "tag",
+      reader: "findTagById",
+      argumentCount: 3,
+      mode: "update"
+    },
+    args,
+    tx => toggleTagStatusInternal(...args, tx)
+  );
+}
+
+async function createProject(...args) {
+  return runMasterMutation(
+    {
+      operation: "project.create",
+      entityType: "project",
+      reader: "findProjectById",
+      argumentCount: 2,
+      mode: "create"
+    },
+    args,
+    tx => createProjectInternal(...args, tx)
+  );
+}
+
+async function updateProject(...args) {
+  return runMasterMutation(
+    {
+      operation: "project.update",
+      entityType: "project",
+      reader: "findProjectById",
+      argumentCount: 3,
+      mode: "update"
+    },
+    args,
+    tx => updateProjectInternal(...args, tx)
+  );
+}
+
+async function updateProjectStatus(...args) {
+  return runMasterMutation(
+    {
+      operation: "project.status",
+      entityType: "project",
+      reader: "findProjectById",
+      argumentCount: 3,
+      mode: "update"
+    },
+    args,
+    tx => updateProjectStatusInternal(...args, tx)
+  );
+}
+
+async function createProjectUnitType(...args) {
+  return runMasterMutation(
+    {
+      operation: "project_unit_type.create",
+      entityType: "project_unit_type",
+      reader: "findUnitTypeByIdAndProjectId",
+      argumentCount: 3,
+      mode: "unitCreate"
+    },
+    args,
+    tx => createProjectUnitTypeInternal(...args, tx)
+  );
+}
+
+async function updateProjectUnitType(...args) {
+  return runMasterMutation(
+    {
+      operation: "project_unit_type.update",
+      entityType: "project_unit_type",
+      reader: "findUnitTypeByIdAndProjectId",
+      argumentCount: 4,
+      mode: "unitUpdate"
+    },
+    args,
+    tx => updateProjectUnitTypeInternal(...args, tx)
+  );
 }
 
 module.exports = {

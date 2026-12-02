@@ -148,11 +148,273 @@ function parseOptionalDate(val, fieldName, errors, isDateTime = false) {
  * @param {Record<string, any>} body
  * @returns {{ isValid: boolean, errors?: string[], data?: Object }}
  */
+
+
+const AREA_FACTORS = {
+    sqft: 1,
+    sqm: 1 / 0.09290304,
+    acre: 43560,
+    gunta: 1089
+};
+
+function summarizeConfigurations(configs, unit = 'sqft') {
+
+    const number = (v, min) => {
+        if (
+            v === null ||
+            v === undefined ||
+            (typeof v === 'string' && v.trim() === '')
+        ) return null;
+
+        if (!['number', 'string'].includes(typeof v)) {
+            return null;
+        }
+
+        const n = Number(v);
+
+        return Number.isFinite(n) && n >= min
+            ? n
+            : null;
+    };
+
+    const area = (v, from) => {
+        const n = number(v, 0.01);
+
+        if (
+            n === null ||
+            !Object.hasOwn(AREA_FACTORS, from) ||
+            !Object.hasOwn(AREA_FACTORS, unit)
+        ) return null;
+
+        return n * AREA_FACTORS[from] / AREA_FACTORS[unit];
+    };
+
+    const values = fn => configs
+        .map(fn)
+        .filter(v => v !== null);
+
+    const min = a => a.length
+        ? Math.min(...a)
+        : null;
+
+    const max = a => a.length
+        ? Math.max(...a)
+        : null;
+
+    const round = n => n === null
+        ? null
+        : Number(n.toFixed(2));
+
+    const prices = values(
+        c => number(c.price, 0.01)
+    );
+
+    const maxPrices = values(
+        c => number(c.max_price, 0.01)
+            ?? number(c.price, 0.01)
+    );
+
+    const minAreas = values(
+        c => area(c.min_area, c.area_unit || unit)
+    );
+
+    const maxAreas = values(
+        c => area(c.max_area, c.area_unit || unit)
+            ?? area(c.min_area, c.area_unit || unit)
+    );
+
+    const baths = values(
+        c => number(c.bathrooms, 0)
+    );
+
+    const units = values(
+        c => number(c.units_available, 0)
+    );
+
+    return {
+        minPrice: min(prices),
+        maxPrice: max(maxPrices),
+        minArea: round(min(minAreas)),
+        maxArea: round(max(maxAreas)),
+        minBath: min(baths),
+        unitsKnown: units.length,
+
+        totalUnits:
+            configs.length &&
+            units.length === configs.length
+                ? units.reduce((a, b) => a + b, 0)
+                : null
+    };
+}
+
+
+function validatePropertyNumericFields(body, errors) {
+    const moneyMax = 9999999999999.99;
+    const areaMax = 9999999999.99;
+    const unitsMax = 4294967295;
+
+    function check(value, field, min, max, decimals = 0) {
+
+        if (
+            value === null ||
+            value === undefined ||
+            (
+                typeof value === 'string' &&
+                value.trim() === ''
+            )
+        ) {
+            return;
+        }
+
+        const text =
+            typeof value === 'string'
+                ? value.trim()
+                : String(value);
+
+        const pattern =
+            decimals === 2
+                ? /^[0-9]+(?:\.[0-9]{1,2})?$/
+                : /^[0-9]+$/;
+
+        if (
+            !['number', 'string'].includes(typeof value) ||
+            !pattern.test(text) ||
+            !Number.isFinite(Number(text)) ||
+            Number(text) < min ||
+            Number(text) > max
+        ) {
+            errors.push(
+                field + ' must be a valid number within supported limits'
+            );
+        }
+    }
+
+    // Property-level validation.
+
+    check(body.price, 'price', 0.01, moneyMax, 2);
+    check(body.area, 'area', 0.01, areaMax, 2);
+    check(body.bedrooms, 'bedrooms', 0, 100);
+    check(body.bathrooms, 'bathrooms', 0, 100);
+    check(body.units_available, 'units_available', 0, unitsMax);
+
+    // Foreign-key identifiers.
+
+    for (const key of [
+        'property_type_id',
+        'project_id',
+        'project_unit_type_id'
+    ]) {
+        check(
+            body[key],
+            key,
+            1,
+            Number.MAX_SAFE_INTEGER
+        );
+    }
+
+    // Relationship IDs.
+
+    for (const key of ['amenity_ids', 'tag_ids']) {
+
+        if (!Array.isArray(body[key])) continue;
+
+        body[key].forEach((value, index) => {
+
+            if (
+                value === null ||
+                value === undefined ||
+                (
+                    typeof value === 'string' &&
+                    value.trim() === ''
+                )
+            ) {
+                errors.push(
+                    key + '[' + index + '] must be a positive integer'
+                );
+            } else {
+                check(
+                    value,
+                    key + '[' + index + ']',
+                    1,
+                    Number.MAX_SAFE_INTEGER
+                );
+            }
+
+        });
+    }
+
+    // BHK-level validation.
+
+    if (Array.isArray(body.configurations)) {
+
+        for (const [i, config] of body.configurations.entries()) {
+
+            if (!config || typeof config !== 'object') {
+                continue;
+            }
+
+            const prefix = 'configurations[' + i + '].';
+
+            check(
+                config.price,
+                prefix + 'price',
+                0.01,
+                moneyMax,
+                2
+            );
+
+            check(
+                config.max_price,
+                prefix + 'max_price',
+                0.01,
+                moneyMax,
+                2
+            );
+
+            check(
+                config.min_area,
+                prefix + 'min_area',
+                0.01,
+                areaMax,
+                2
+            );
+
+            check(
+                config.max_area,
+                prefix + 'max_area',
+                0.01,
+                areaMax,
+                2
+            );
+
+            check(
+                config.bathrooms,
+                prefix + 'bathrooms',
+                0,
+                50
+            );
+
+            check(
+                config.units_available,
+                prefix + 'units_available',
+                0,
+                unitsMax
+            );
+        }
+    }
+}
+
 function validateAdminPropertyPayload(body = {}) {
   const errors = [];
 
   if (!body || typeof body !== 'object') {
     return { isValid: false, errors: ['Invalid request body'] };
+  }
+
+  validatePropertyNumericFields(body, errors);
+
+  if (errors.length > 0) {
+    return { isValid: false, errors };
   }
 
   // 1. Title
@@ -376,7 +638,7 @@ function validateAdminPropertyPayload(body = {}) {
 
   // Derive starting price from configurations if top-level price is missing/invalid
   const validConfigPrices = configurations.map((c) => c.price).filter((p) => p !== null && p > 0);
-  if ((!Number.isFinite(price) || price <= 0) && validConfigPrices.length > 0) {
+  if (validConfigPrices.length > 0) {
     price = Math.min(...validConfigPrices);
   }
 
@@ -430,12 +692,6 @@ function validateAdminPropertyPayload(body = {}) {
     } else {
       area = parsed;
     }
-  } else {
-    // Fallback to lowest min_area if not explicitly provided
-    const validConfigMinAreas = configurations.map((c) => c.min_area).filter((a) => a !== null && a > 0);
-    if (validConfigMinAreas.length > 0) {
-      area = Math.min(...validConfigMinAreas);
-    }
   }
 
   // 11. area_unit (optional, defaults to 'sqft')
@@ -446,11 +702,6 @@ function validateAdminPropertyPayload(body = {}) {
       errors.push(`area_unit must be one of: ${ALLOWED_AREA_UNITS.join(', ')}`);
     } else {
       areaUnit = unitVal;
-    }
-  } else if (configurations.length > 0) {
-    const matchedConfig = configurations.find((c) => c.min_area === area && c.area_unit);
-    if (matchedConfig) {
-      areaUnit = matchedConfig.area_unit;
     }
   }
 
@@ -467,12 +718,41 @@ function validateAdminPropertyPayload(body = {}) {
     } else {
       unitsAvailable = parsed;
     }
-  } else {
-    // Sum units_available from configurations if available
-    const validConfigUnits = configurations.map((c) => c.units_available).filter((u) => u !== null && u >= 0);
-    if (validConfigUnits.length > 0) {
-      unitsAvailable = validConfigUnits.reduce((acc, curr) => acc + curr, 0);
-    }
+  }
+
+  const summary = summarizeConfigurations(
+    configurations,
+    areaUnit
+  );
+
+  if (summary.minArea !== null) {
+    area = summary.minArea;
+  }
+
+  if (summary.minBath !== null) {
+    bathrooms = summary.minBath;
+  }
+
+  if (summary.unitsKnown > 0) {
+    unitsAvailable = summary.totalUnits;
+  }
+
+  if (
+    area !== null &&
+    (area < 0.01 || area > 9999999999.99)
+  ) {
+    errors.push(
+      'Normalized area exceeds database precision or range'
+    );
+  }
+
+  if (
+    unitsAvailable !== null &&
+    unitsAvailable > 4294967295
+  ) {
+    errors.push(
+      'Total units_available exceeds database limit'
+    );
   }
 
   // 13. Dates

@@ -13,33 +13,95 @@ const { pool } = require('../config/db');
  *   propertiesPublishedThisMonth: number
  * }>}
  */
-async function getPropertySummaryMetrics() {
+async function getPropertySummaryMetrics(connection = pool) {
   const query = `
-    SELECT
-      COUNT(*) AS totalProperties,
-      COALESCE(SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END), 0) AS publishedProperties,
-      COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END), 0) AS draftProperties,
-      COALESCE(SUM(CASE WHEN status = 'archived' THEN 1 ELSE 0 END), 0) AS archivedProperties,
-      COALESCE(SUM(CASE WHEN is_featured = 1 THEN 1 ELSE 0 END), 0) AS featuredProperties,
-      COALESCE(SUM(CASE
-        WHEN status = 'published' AND COALESCE(published_at, created_at) >= DATE_FORMAT(NOW(), '%Y-%m-01 00:00:00')
-        THEN 1 ELSE 0 END
-      ), 0) AS propertiesPublishedThisMonth
-    FROM properties
-    WHERE deleted_at IS NULL
+SELECT
+  COUNT(*) AS totalProperties,
+  DATE_FORMAT(CURRENT_TIMESTAMP, '%Y-%m-%d %H:%i:%s') AS asOf,
+
+  COALESCE(SUM(
+    CASE WHEN visible.id IS NOT NULL
+      THEN 1 ELSE 0 END
+  ), 0) AS publishedProperties,
+
+  COALESCE(SUM(
+    CASE WHEN p.status = 'published'
+      THEN 1 ELSE 0 END
+  ), 0) AS publishedStatusProperties,
+
+  COALESCE(SUM(
+    CASE
+      WHEN p.status = 'published'
+        AND p.expires_at IS NOT NULL
+        AND p.expires_at <= CURRENT_TIMESTAMP
+      THEN 1 ELSE 0
+    END
+  ), 0) AS expiredPublishedProperties,
+
+  COALESCE(SUM(
+    CASE WHEN p.status = 'draft'
+      THEN 1 ELSE 0 END
+  ), 0) AS draftProperties,
+
+  COALESCE(SUM(
+    CASE WHEN p.status = 'archived'
+      THEN 1 ELSE 0 END
+  ), 0) AS archivedProperties,
+
+  COALESCE(SUM(
+    CASE
+      WHEN visible.id IS NOT NULL
+        AND p.is_featured = 1
+      THEN 1 ELSE 0
+    END
+  ), 0) AS featuredProperties,
+
+  (
+    SELECT COUNT(DISTINCT h.property_id)
+    FROM property_status_history h
+    INNER JOIN properties hp
+      ON hp.id = h.property_id
+      AND hp.deleted_at IS NULL
+    WHERE h.new_status = 'published'
+      AND (
+        h.old_status IS NULL OR
+        h.old_status <> 'published'
+      )
+      AND h.created_at >=
+        DATE_FORMAT(CURRENT_TIMESTAMP, '%Y-%m-01 00:00:00')
+      AND h.created_at <= CURRENT_TIMESTAMP
+  ) AS propertiesPublishedThisMonth
+
+FROM properties p
+
+LEFT JOIN vw_public_properties visible
+  ON visible.id = p.id
+
+WHERE p.deleted_at IS NULL
   `;
-
-  const [rows] = await pool.query(query);
-  const row = rows[0] || {};
-
-  return {
-    totalProperties: Number(row.totalProperties) || 0,
-    publishedProperties: Number(row.publishedProperties) || 0,
-    draftProperties: Number(row.draftProperties) || 0,
-    archivedProperties: Number(row.archivedProperties) || 0,
-    featuredProperties: Number(row.featuredProperties) || 0,
-    propertiesPublishedThisMonth: Number(row.propertiesPublishedThisMonth) || 0,
-  };
+  const [rows] = await connection.query(query);
+  if (!Array.isArray(rows) || rows.length !== 1) {
+    throw new Error('Invalid property dashboard metrics response');
+  }
+  const row = rows[0];
+  const metrics = {};
+  for (const key of ["totalProperties","publishedProperties","publishedStatusProperties","expiredPublishedProperties","draftProperties","archivedProperties","featuredProperties","propertiesPublishedThisMonth"]) {
+    const raw = row[key];
+    if (raw === null || raw === undefined || raw === "") {
+      throw new Error('Missing property dashboard metric: ' + key);
+    }
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new Error('Invalid property dashboard metric: ' + key);
+    }
+    metrics[key] = value;
+  }
+  if (typeof row.asOf !== "string" ||
+      !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(row.asOf)) {
+    throw new Error("Invalid dashboard reporting timestamp");
+  }
+  
+  return { ...metrics, asOf: row.asOf };
 }
 
 /**
@@ -56,7 +118,7 @@ async function getPropertySummaryMetrics() {
  *   enquiriesThisWeek: number
  * }>}
  */
-async function getEnquirySummaryMetrics() {
+async function getEnquirySummaryMetrics(connection, asOf) {
   const query = `
     SELECT
       COUNT(*) AS totalEnquiries,
@@ -65,30 +127,40 @@ async function getEnquirySummaryMetrics() {
       COALESCE(SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END), 0) AS inProgressEnquiries,
       COALESCE(SUM(CASE WHEN status = 'closed' THEN 1 ELSE 0 END), 0) AS closedEnquiries,
       COALESCE(SUM(CASE
-        WHEN status != 'closed' AND next_follow_up_at IS NOT NULL AND next_follow_up_at < NOW()
+        WHEN status != 'closed' AND next_follow_up_at IS NOT NULL AND next_follow_up_at < clock.as_of
         THEN 1 ELSE 0 END
       ), 0) AS overdueFollowUps,
-      COALESCE(SUM(CASE WHEN created_at >= CURDATE() THEN 1 ELSE 0 END), 0) AS enquiriesToday,
+      COALESCE(SUM(CASE WHEN created_at >= DATE(clock.as_of) AND created_at <= clock.as_of THEN 1 ELSE 0 END), 0) AS enquiriesToday,
       COALESCE(SUM(CASE
-        WHEN created_at >= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY)
+        WHEN created_at >= DATE_SUB(
+          DATE(clock.as_of),
+          INTERVAL WEEKDAY(clock.as_of) DAY
+        ) AND created_at <= clock.as_of
         THEN 1 ELSE 0 END
       ), 0) AS enquiriesThisWeek
     FROM enquiries
+    CROSS JOIN (
+      SELECT CAST(? AS DATETIME) AS as_of
+    ) clock
   `;
 
-  const [rows] = await pool.query(query);
-  const row = rows[0] || {};
-
-  return {
-    totalEnquiries: Number(row.totalEnquiries) || 0,
-    newEnquiries: Number(row.newEnquiries) || 0,
-    contactedEnquiries: Number(row.contactedEnquiries) || 0,
-    inProgressEnquiries: Number(row.inProgressEnquiries) || 0,
-    closedEnquiries: Number(row.closedEnquiries) || 0,
-    overdueFollowUps: Number(row.overdueFollowUps) || 0,
-    enquiriesToday: Number(row.enquiriesToday) || 0,
-    enquiriesThisWeek: Number(row.enquiriesThisWeek) || 0,
-  };
+  const [rows] = await connection.query(query, [asOf]);
+  if (!Array.isArray(rows) || rows.length !== 1) {
+    throw new Error("Invalid enquiry dashboard metrics response");
+  }
+  const metrics = {};
+  for (const key of ["totalEnquiries","newEnquiries","contactedEnquiries","inProgressEnquiries","closedEnquiries","overdueFollowUps","enquiriesToday","enquiriesThisWeek"]) {
+    const raw = rows[0][key];
+    if (raw === null || raw === undefined || raw === "") {
+      throw new Error("Missing enquiry dashboard metric: " + key);
+    }
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new Error("Invalid enquiry dashboard metric: " + key);
+    }
+    metrics[key] = value;
+  }
+  return metrics;
 }
 
 /**
@@ -98,7 +170,7 @@ async function getEnquirySummaryMetrics() {
  * @param {number} limit - Maximum number of properties to return (defaults to 5)
  * @returns {Promise<Array>}
  */
-async function getRecentProperties(limit = 5) {
+async function getRecentProperties(limit = 5, connection = pool, asOf = null) {
   const query = `
     SELECT
       p.id,
@@ -109,6 +181,13 @@ async function getRecentProperties(limit = 5) {
       p.property_type,
       p.listing_type,
       p.status,
+      p.expires_at,
+      CASE
+        WHEN p.status = 'published'
+          AND p.expires_at IS NOT NULL
+          AND p.expires_at <= COALESCE(CAST(? AS DATETIME), CURRENT_TIMESTAMP)
+        THEN 1 ELSE 0
+      END AS is_expired,
       p.bedrooms,
       p.bathrooms,
       p.area,
@@ -123,7 +202,7 @@ async function getRecentProperties(limit = 5) {
     LIMIT ?
   `;
 
-  const [rows] = await pool.query(query, [Math.max(1, parseInt(limit, 10) || 5)]);
+  const [rows] = await connection.query(query, [asOf, Math.min(50, Math.max(1, parseInt(limit, 10) || 5))]);
   return rows.map((row) => ({
     id: row.id,
     title: row.title,
@@ -133,6 +212,9 @@ async function getRecentProperties(limit = 5) {
     propertyType: row.property_type_name || row.property_type || 'Property',
     listingType: row.listing_type,
     status: row.status,
+    expiresAt: row.expires_at || null,
+    isExpired: Number(row.is_expired) === 1,
+    isPubliclyVisible: row.status === 'published' && Number(row.is_expired) === 0,
     bedrooms: row.bedrooms,
     bathrooms: row.bathrooms,
     area: Number(row.area),
@@ -149,7 +231,7 @@ async function getRecentProperties(limit = 5) {
  * @param {number} limit - Maximum number of enquiries to return (defaults to 5)
  * @returns {Promise<Array>}
  */
-async function getRecentEnquiries(limit = 5) {
+async function getRecentEnquiries(limit = 5, connection = pool) {
   const query = `
     SELECT
       e.id,
@@ -169,7 +251,7 @@ async function getRecentEnquiries(limit = 5) {
     LIMIT ?
   `;
 
-  const [rows] = await pool.query(query, [Math.max(1, parseInt(limit, 10) || 5)]);
+  const [rows] = await connection.query(query, [Math.min(50, Math.max(1, parseInt(limit, 10) || 5))]);
   return rows.map((row) => ({
     id: row.id,
     propertyId: row.property_id,
@@ -192,7 +274,7 @@ async function getRecentEnquiries(limit = 5) {
  * @param {number} limit - Maximum number of follow-ups to return (defaults to 5)
  * @returns {Promise<Array>}
  */
-async function getUpcomingFollowUps(limit = 5) {
+async function getUpcomingFollowUps(limit, connection, asOf) {
   const query = `
     SELECT
       e.id,
@@ -205,16 +287,18 @@ async function getUpcomingFollowUps(limit = 5) {
       e.assigned_to_clerk_user_id,
       p.title AS property_title,
       p.slug AS property_slug,
-      ap.display_name AS assigned_admin_name
+      ap.display_name AS assigned_admin_name,
+      CASE WHEN e.next_follow_up_at < CAST(? AS DATETIME)
+        THEN 1 ELSE 0 END AS is_overdue
     FROM enquiries e
     LEFT JOIN properties p ON e.property_id = p.id
-    LEFT JOIN admin_profiles ap ON e.assigned_to_clerk_user_id = ap.clerk_user_id
+    LEFT JOIN admin_profiles ap ON BINARY e.assigned_to_clerk_user_id = BINARY ap.clerk_user_id
     WHERE e.status != 'closed' AND e.next_follow_up_at IS NOT NULL
-    ORDER BY e.next_follow_up_at ASC
+    ORDER BY e.next_follow_up_at ASC, e.id ASC
     LIMIT ?
   `;
 
-  const [rows] = await pool.query(query, [Math.max(1, parseInt(limit, 10) || 5)]);
+  const [rows] = await connection.query(query, [asOf, Math.min(50, Math.max(1, parseInt(limit, 10) || 5))]);
   return rows.map((row) => ({
     id: row.id,
     propertyId: row.property_id,
@@ -227,11 +311,65 @@ async function getUpcomingFollowUps(limit = 5) {
     assignedAdminName: row.assigned_admin_name || null,
     propertyTitle: row.property_title || null,
     propertySlug: row.property_slug || null,
-    isOverdue: new Date(row.next_follow_up_at).getTime() < Date.now(),
+    isOverdue: Number(row.is_overdue) === 1,
   }));
 }
 
+
+async function withDashboardSnapshot(work) {
+
+  const connection = await pool.getConnection();
+
+  let started = false;
+  let completed = false;
+  let destroyConnection = false;
+
+  try {
+
+    await connection.query(
+      'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ'
+    );
+
+    await connection.query(
+      'START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY'
+    );
+
+    started = true;
+
+    const result = await work(connection);
+
+    await connection.commit();
+
+    completed = true;
+
+    return result;
+
+  } catch (error) {
+
+    try {
+      await connection.rollback();
+    } catch (rollbackError) {
+      destroyConnection = true;
+    }
+
+    if (!started) {
+      destroyConnection = true;
+    }
+
+    throw error;
+
+  } finally {
+
+    if (destroyConnection && typeof connection.destroy === 'function') {
+      await connection.destroy();
+    } else {
+      await connection.release();
+    }
+  }
+}
+
 module.exports = {
+  withDashboardSnapshot,
   getPropertySummaryMetrics,
   getEnquirySummaryMetrics,
   getRecentProperties,

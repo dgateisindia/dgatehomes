@@ -1,18 +1,16 @@
 const { pool } = require('../config/db');
 
-/**
- * Finds an admin profile by Clerk user ID using parameterized SQL.
- * Never exposes passwords or internal secrets.
- *
- * @param {string} clerkUserId - Unique Clerk subject identifier (e.g. 'user_...')
- * @returns {Promise<Object|null>} Admin profile row or null if not found
- */
 async function findByClerkUserId(clerkUserId) {
-  if (!clerkUserId || typeof clerkUserId !== 'string') {
+  if (
+    typeof clerkUserId !== 'string' ||
+    !clerkUserId ||
+    clerkUserId !== clerkUserId.trim() ||
+    clerkUserId.length > 255
+  ) {
     return null;
   }
 
-  const query = `
+  const [rows] = await pool.execute(`
     SELECT
       id,
       clerk_user_id,
@@ -21,11 +19,14 @@ async function findByClerkUserId(clerkUserId) {
       is_active
     FROM admin_profiles
     WHERE clerk_user_id = ?
+      AND BINARY clerk_user_id = BINARY ?
     LIMIT 1
-  `;
+  `, [
+    clerkUserId,
+    clerkUserId,
+  ]);
 
-  const [rows] = await pool.query(query, [clerkUserId.trim()]);
-  return rows.length > 0 ? rows[0] : null;
+  return rows[0] || null;
 }
 
 module.exports = {

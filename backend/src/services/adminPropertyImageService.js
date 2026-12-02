@@ -1,21 +1,25 @@
+const { parseMediaId } = require('../utils/adminMediaMutation');
+const { createImageMutationIdentity } = require('../utils/imageMutationFingerprint');
+const { runMediaMutation } = require('../utils/adminMediaMutation');
 const AppError = require('../utils/appError');
+const mediaUploadRegistryRepository = require('../repositories/mediaUploadRegistryRepository');
+const { validateImageBatch } = require('../utils/imageUploadValidator');
 const config = require('../config/env');
 const {
   uploadBufferToCloudinary,
-  deleteFromCloudinary,
 } = require('../config/cloudinary');
 const adminPropertyImageRepository = require('../repositories/adminPropertyImageRepository');
 
 /**
  * Validates propertyId parameter and ensures the property exists.
  */
-async function ensurePropertyExists(rawPropertyId) {
+async function ensurePropertyExists(rawPropertyId, connection = undefined) {
   const propertyId = Number(rawPropertyId);
   if (!Number.isInteger(propertyId) || propertyId < 1) {
     throw new AppError('propertyId must be a valid positive integer', 400);
   }
 
-  const property = await adminPropertyImageRepository.findActivePropertyById(propertyId);
+  const property = await adminPropertyImageRepository.findActivePropertyById(propertyId, connection);
   if (!property) {
     throw new AppError('Property not found', 404);
   }
@@ -27,7 +31,9 @@ async function ensurePropertyExists(rawPropertyId) {
  * Uploads one or more images to Cloudinary and persists references in MySQL.
  * Implements compensation cleanup if any upload or DB insert fails.
  */
-async function uploadPropertyImages(rawPropertyId, files, rawBody = {}, adminContext) {
+async function uploadPropertyImagesInternal(rawPropertyId, files, rawBody = {}, adminContext, mutationIdentity = null) {
+  validateImageBatch(files);
+
   const { propertyId, property } = await ensurePropertyExists(rawPropertyId);
 
   if (!Array.isArray(files) || files.length === 0) {
@@ -68,15 +74,44 @@ async function uploadPropertyImages(rawPropertyId, files, rawBody = {}, adminCon
   }
 
   const folder = `dgate-homes/properties/${propertyId}`;
-  const newlyUploadedPublicIds = [];
+  if (mutationIdentity) {
+    const claim =
+      await adminPropertyImageRepository.beginImageUploadMutation(
+        mutationIdentity, propertyId
+      );
+
+    if (claim.replayed) {
+      return adminPropertyImageRepository.findImagesByPropertyId(propertyId);
+    }
+  }
+
+  const reservations = [];
+  let failureReason = 'upload_failed';
   const uploadedAssets = [];
 
   try {
     // 1. Upload each file to Cloudinary sequentially to track every created public_id
     for (let i = 0; i < files.length; i += 1) {
       const file = files[i];
-      const uploaded = await uploadBufferToCloudinary(file.buffer, folder);
-      newlyUploadedPublicIds.push(uploaded.public_id);
+      const reservation =
+        await mediaUploadRegistryRepository.reserveImageUpload(
+          propertyId,
+          adminContext,
+          mutationIdentity
+        );
+
+      reservations.push(reservation);
+
+      const uploaded = await uploadBufferToCloudinary(
+        file.buffer,
+        folder,
+        reservation.publicId
+      );
+
+      await mediaUploadRegistryRepository.markImageUploaded(
+        reservation,
+        uploaded
+      );
 
       const rawCaption =
         captions[i] !== undefined
@@ -92,6 +127,7 @@ async function uploadPropertyImages(rawPropertyId, files, rawBody = {}, adminCon
           : property.title;
 
       uploadedAssets.push({
+        upload_token: reservation.token,
         secure_url: uploaded.secure_url,
         public_id: uploaded.public_id,
         width: uploaded.width,
@@ -102,22 +138,33 @@ async function uploadPropertyImages(rawPropertyId, files, rawBody = {}, adminCon
     }
 
     // 2. Persist references in MySQL within a transaction
+    failureReason = 'database_write_failed';
     await adminPropertyImageRepository.insertPropertyImagesTransaction(
       propertyId,
       uploadedAssets,
-      adminContext
+      adminContext,
+      mutationIdentity
     );
 
     return adminPropertyImageRepository.findImagesByPropertyId(propertyId);
   } catch (error) {
-    // Compensation logic: clean up newly uploaded Cloudinary assets from this failed request
-    if (newlyUploadedPublicIds.length > 0) {
-      console.warn(
-        `[Image Upload Compensation] Cleaning up ${newlyUploadedPublicIds.length} newly uploaded Cloudinary asset(s) for propertyId=${propertyId}`
-      );
-      await Promise.allSettled(
-        newlyUploadedPublicIds.map((pubId) => deleteFromCloudinary(pubId))
-      );
+    // Queue cleanup only for unattached reservations.
+
+    const cleanupResults = await Promise.allSettled(
+      reservations.map(reservation =>
+        mediaUploadRegistryRepository.queueFailedImageUpload(
+          reservation,
+          failureReason
+        )
+      )
+    );
+
+    for (const result of cleanupResults) {
+      if (result.status === 'rejected') {
+        console.error(
+          '[Media Registry] Cleanup scheduling failed; reconciliation required'
+        );
+      }
     }
 
     throw error;
@@ -127,8 +174,8 @@ async function uploadPropertyImages(rawPropertyId, files, rawBody = {}, adminCon
 /**
  * Sets an image as the single cover image for a property.
  */
-async function setPropertyCoverImage(rawPropertyId, rawImageId, adminContext) {
-  const { propertyId } = await ensurePropertyExists(rawPropertyId);
+async function setPropertyCoverImageInternal(rawPropertyId, rawImageId, adminContext, connection = undefined) {
+  const { propertyId } = await ensurePropertyExists(rawPropertyId, connection);
   const imageId = Number(rawImageId);
   if (!Number.isInteger(imageId) || imageId < 1) {
     throw new AppError('imageId must be a valid positive integer', 400);
@@ -136,7 +183,8 @@ async function setPropertyCoverImage(rawPropertyId, rawImageId, adminContext) {
 
   const existingImage = await adminPropertyImageRepository.findImageByIdAndPropertyId(
     imageId,
-    propertyId
+    propertyId,
+    connection
   );
   if (!existingImage) {
     throw new AppError('Image not found for this property', 404);
@@ -145,17 +193,17 @@ async function setPropertyCoverImage(rawPropertyId, rawImageId, adminContext) {
   await adminPropertyImageRepository.setCoverImageTransaction(
     propertyId,
     imageId,
-    adminContext
+    adminContext, connection
   );
 
-  return adminPropertyImageRepository.findImagesByPropertyId(propertyId);
+  return adminPropertyImageRepository.findImagesByPropertyId(propertyId, connection);
 }
 
 /**
  * Reorders images for a property inside a transaction.
  */
-async function reorderPropertyImages(rawPropertyId, rawBody = {}, adminContext) {
-  const { propertyId } = await ensurePropertyExists(rawPropertyId);
+async function reorderPropertyImagesInternal(rawPropertyId, rawBody = {}, adminContext, connection = undefined) {
+  const { propertyId } = await ensurePropertyExists(rawPropertyId, connection);
 
   if (!rawBody || !Array.isArray(rawBody.images) || rawBody.images.length === 0) {
     throw new AppError('images array is required and must not be empty', 400);
@@ -207,7 +255,7 @@ async function reorderPropertyImages(rawPropertyId, rawBody = {}, adminContext) 
     await adminPropertyImageRepository.reorderImagesTransaction(
       propertyId,
       normalizedItems,
-      adminContext
+      adminContext, connection
     );
   } catch (err) {
     if (err.code === 'INVALID_IMAGE_OWNERSHIP') {
@@ -216,19 +264,19 @@ async function reorderPropertyImages(rawPropertyId, rawBody = {}, adminContext) 
     throw err;
   }
 
-  return adminPropertyImageRepository.findImagesByPropertyId(propertyId);
+  return adminPropertyImageRepository.findImagesByPropertyId(propertyId, connection);
 }
 
 /**
  * Updates image metadata (caption and alt_text only).
  */
-async function updatePropertyImageMetadata(
+async function updatePropertyImageMetadataInternal(
   rawPropertyId,
   rawImageId,
   rawBody = {},
-  adminContext
+  adminContext, connection = undefined
 ) {
-  const { propertyId } = await ensurePropertyExists(rawPropertyId);
+  const { propertyId } = await ensurePropertyExists(rawPropertyId, connection);
   const imageId = Number(rawImageId);
   if (!Number.isInteger(imageId) || imageId < 1) {
     throw new AppError('imageId must be a valid positive integer', 400);
@@ -248,7 +296,8 @@ async function updatePropertyImageMetadata(
 
   const existingImage = await adminPropertyImageRepository.findImageByIdAndPropertyId(
     imageId,
-    propertyId
+    propertyId,
+    connection
   );
   if (!existingImage) {
     throw new AppError('Image not found for this property', 404);
@@ -285,18 +334,18 @@ async function updatePropertyImageMetadata(
     imageId,
     { caption, alt_text: altText },
     existingImage,
-    adminContext
+    adminContext, connection
   );
 
-  return adminPropertyImageRepository.findImagesByPropertyId(propertyId);
+  return adminPropertyImageRepository.findImagesByPropertyId(propertyId, connection);
 }
 
 /**
  * Deletes a property image from Cloudinary and MySQL.
  * Promotes the lowest sort_order remaining image if the cover image was deleted.
  */
-async function deletePropertyImage(rawPropertyId, rawImageId, adminContext) {
-  const { propertyId } = await ensurePropertyExists(rawPropertyId);
+async function deletePropertyImageInternal(rawPropertyId, rawImageId, adminContext, connection = undefined) {
+  const { propertyId } = await ensurePropertyExists(rawPropertyId, connection);
   const imageId = Number(rawImageId);
   if (!Number.isInteger(imageId) || imageId < 1) {
     throw new AppError('imageId must be a valid positive integer', 400);
@@ -304,41 +353,137 @@ async function deletePropertyImage(rawPropertyId, rawImageId, adminContext) {
 
   const existingImage = await adminPropertyImageRepository.findImageByIdAndPropertyId(
     imageId,
-    propertyId
+    propertyId,
+    connection
   );
   if (!existingImage) {
     throw new AppError('Image not found for this property', 404);
   }
 
-  // 1. Delete asset from Cloudinary using DB-stored cloudinary_public_id
-  await deleteFromCloudinary(existingImage.cloudinary_public_id);
+  // Remove reference and queue cleanup atomically in MySQL.
+  await adminPropertyImageRepository.deleteImageTransaction(
+    propertyId,
+    existingImage,
+    adminContext, connection
+  );
 
-  // 2. Delete MySQL row and promote replacement cover image if needed
-  try {
-    await adminPropertyImageRepository.deleteImageTransaction(
-      propertyId,
-      existingImage,
-      adminContext
-    );
-  } catch (dbError) {
-    console.error(
-      '[CRITICAL INCONSISTENCY] Cloudinary asset deleted but MySQL deletion failed:',
-      JSON.stringify({
-        propertyId,
-        imageId,
-        cloudinaryPublicId: existingImage.cloudinary_public_id,
-        imageUrl: existingImage.image_url,
-        error: dbError.message,
-      })
-    );
+  return adminPropertyImageRepository.findImagesByPropertyId(propertyId, connection);
+}
 
-    throw new AppError(
-      'Image was removed from media storage, but database update failed. This inconsistency has been logged for manual recovery.',
-      500
+async function setPropertyCoverImage(rawPropertyId, rawImageId, adminContext) {
+  return runMediaMutation({
+    operation: "image.cover",
+    entityType: "property_image",
+    propertyId: rawPropertyId,
+    targetId: rawImageId,
+    body: null,
+    actorClerkId: adminContext.clerkUserId,
+    adminContext
+  },
+    connection => setPropertyCoverImageInternal(rawPropertyId, rawImageId, adminContext, connection),
+    propertyId => adminPropertyImageRepository.findImagesByPropertyId(propertyId)
+  );
+}
+
+async function reorderPropertyImages(rawPropertyId, rawBody = {}, adminContext) {
+  return runMediaMutation({
+    operation: "image.reorder",
+    entityType: "property_image",
+    propertyId: rawPropertyId,
+    targetId: null,
+    body: rawBody,
+    actorClerkId: adminContext.clerkUserId,
+    adminContext
+  },
+    connection => reorderPropertyImagesInternal(rawPropertyId, rawBody, adminContext, connection),
+    propertyId => adminPropertyImageRepository.findImagesByPropertyId(propertyId)
+  );
+}
+
+async function updatePropertyImageMetadata(rawPropertyId, rawImageId, rawBody = {}, adminContext) {
+  return runMediaMutation({
+    operation: "image.metadata",
+    entityType: "property_image",
+    propertyId: rawPropertyId,
+    targetId: rawImageId,
+    body: rawBody,
+    actorClerkId: adminContext.clerkUserId,
+    adminContext
+  },
+    connection => updatePropertyImageMetadataInternal(rawPropertyId, rawImageId, rawBody, adminContext, connection),
+    propertyId => adminPropertyImageRepository.findImagesByPropertyId(propertyId)
+  );
+}
+
+async function deletePropertyImage(rawPropertyId, rawImageId, adminContext) {
+  return runMediaMutation({
+    operation: "image.delete",
+    entityType: "property_image",
+    propertyId: rawPropertyId,
+    targetId: rawImageId,
+    body: null,
+    actorClerkId: adminContext.clerkUserId,
+    adminContext
+  },
+    connection => deletePropertyImageInternal(rawPropertyId, rawImageId, adminContext, connection),
+    propertyId => adminPropertyImageRepository.findImagesByPropertyId(propertyId)
+  );
+}
+
+async function uploadPropertyImages(rawPropertyId, files, rawBody = {}, adminContext) {
+  if (adminContext?.idempotencyKey == null) {
+    return uploadPropertyImagesInternal(
+      rawPropertyId, files, rawBody, adminContext
     );
   }
 
-  return adminPropertyImageRepository.findImagesByPropertyId(propertyId);
+  validateImageBatch(files);
+
+  const propertyId = parseMediaId(rawPropertyId);
+
+  const identity = createImageMutationIdentity(
+    propertyId, files, rawBody, adminContext
+  );
+
+  const completed =
+    await adminPropertyImageRepository.findCompletedImageUpload(
+      identity, propertyId
+    );
+
+  if (completed) {
+    return adminPropertyImageRepository.findImagesByPropertyId(propertyId);
+  }
+
+  try {
+    return await uploadPropertyImagesInternal(
+      rawPropertyId, files, rawBody, adminContext, identity
+    );
+  } catch (error) {
+    // A committed attachment may have raced with preflight
+    // validation. Recover only from a verified completed receipt.
+    // Never restart an uncertain external upload automatically.
+    if (error.code === "IDEMPOTENCY_CONFLICT" ||
+        error.code === "IDEMPOTENCY_IN_PROGRESS") {
+      throw error;
+    }
+
+    try {
+      const recovered =
+        await adminPropertyImageRepository.findCompletedImageUpload(
+          identity, propertyId
+        );
+
+      if (recovered) {
+        return adminPropertyImageRepository.findImagesByPropertyId(propertyId);
+      }
+    } catch (lookupError) {
+      if (lookupError.code !== "IDEMPOTENCY_IN_PROGRESS") {
+        throw lookupError;
+      }
+    }
+
+    throw error;
+  }
 }
 
 module.exports = {

@@ -1,4 +1,5 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+import { fetchWithApiTimeout } from './apiTransport.js';
+import { API_BASE_URL } from '../config/api.js';
 
 /**
  * Fetches sanitized application settings and runtime configuration.
@@ -10,7 +11,7 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000
 export async function getAdminSettings(token) {
   if (!token) throw new Error('Authentication token is required.');
 
-  const response = await fetch(`${API_BASE_URL}/admin/settings`, {
+  const response = await fetchWithApiTimeout(`${API_BASE_URL}/admin/settings`, {
     method: 'GET',
     headers: {
       'Content-Type': 'application/json',

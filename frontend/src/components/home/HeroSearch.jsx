@@ -8,7 +8,7 @@ import { ENABLE_RENT_LISTINGS } from '../../config/listingModes';
 
 export default function HeroSearch({ onSearch }) {
   const navigate = useNavigate();
-  const { propertyTypes, loading: propertyTypesLoading } = usePropertyTypes();
+  const { propertyTypes, loading: propertyTypesLoading, error: propertyTypesError } = usePropertyTypes();
   const [listingType, setListingType] = useState('sale'); // 'sale' | 'rent'
   const [location, setLocation] = useState('');
   const [propertyTypeId, setPropertyTypeId] = useState('');
@@ -204,14 +204,14 @@ export default function HeroSearch({ onSearch }) {
                       id="hero-search-property-type"
                       value={propertyTypeId}
                       onChange={(e) => setPropertyTypeId(e.target.value)}
-                      disabled={propertyTypesLoading}
+                      disabled={propertyTypesLoading || Boolean(propertyTypesError)}
                       className="hero-search-control"
                       style={{
                         cursor: propertyTypesLoading ? 'not-allowed' : 'pointer',
                         opacity: propertyTypesLoading ? 0.7 : 1,
                       }}
                     >
-                      <option value="">{propertyTypesLoading ? 'Loading Types...' : 'All Property Types'}</option>
+                      <option value="">{propertyTypesLoading ? 'Loading Property Types...' : propertyTypesError ? 'Categories Unavailable' : 'All Property Types'}</option>
                       {propertyTypes.map((pt) => (
                         <option key={pt.id} value={String(pt.id)}>
                           {pt.name}

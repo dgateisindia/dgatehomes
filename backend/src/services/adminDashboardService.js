@@ -7,19 +7,32 @@ const adminDashboardRepository = require('../repositories/adminDashboardReposito
  * @returns {Promise<{ summary: Object, recentEnquiries: Array, recentProperties: Array, upcomingFollowUps: Array }>}
  */
 async function getDashboardSummary() {
-  const [propertyMetrics, enquiryMetrics, recentProperties, recentEnquiries, upcomingFollowUps] =
-    await Promise.all([
-      adminDashboardRepository.getPropertySummaryMetrics(),
-      adminDashboardRepository.getEnquirySummaryMetrics(),
-      adminDashboardRepository.getRecentProperties(5),
-      adminDashboardRepository.getRecentEnquiries(5),
-      adminDashboardRepository.getUpcomingFollowUps(5),
-    ]);
+
+  return adminDashboardRepository.withDashboardSnapshot(async connection => {
+
+    const propertyMetrics =
+      await adminDashboardRepository.getPropertySummaryMetrics(connection);
+
+    const asOf = propertyMetrics.asOf;
+
+    const enquiryMetrics =
+      await adminDashboardRepository.getEnquirySummaryMetrics(connection, asOf);
+
+    const recentProperties =
+      await adminDashboardRepository.getRecentProperties(5, connection, asOf);
+
+    const recentEnquiries =
+      await adminDashboardRepository.getRecentEnquiries(5, connection);
+
+    const upcomingFollowUps =
+      await adminDashboardRepository.getUpcomingFollowUps(5, connection, asOf);
 
   const summary = {
     // Property metrics
     totalProperties: propertyMetrics.totalProperties,
     publishedProperties: propertyMetrics.publishedProperties,
+    publishedStatusProperties: propertyMetrics.publishedStatusProperties,
+    expiredPublishedProperties: propertyMetrics.expiredPublishedProperties,
     draftProperties: propertyMetrics.draftProperties,
     archivedProperties: propertyMetrics.archivedProperties,
     featuredProperties: propertyMetrics.featuredProperties,
@@ -41,7 +54,10 @@ async function getDashboardSummary() {
     recentEnquiries,
     recentProperties,
     upcomingFollowUps,
+    asOf
   };
+
+  });
 }
 
 module.exports = {

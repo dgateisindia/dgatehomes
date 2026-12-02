@@ -20,7 +20,7 @@ const defaultOrigins = [
 const allowedOriginsSet = new Set([...defaultOrigins, ...configuredOrigins]);
 
 const config = {
-  port: parseInt(process.env.PORT, 10) || 5000,
+  port: parseInt(process.env.PORT, 10) || 5001,
   nodeEnv: process.env.NODE_ENV || 'development',
   cors: {
     origin: (origin, callback) => {
@@ -42,9 +42,9 @@ const config = {
   db: {
     host: process.env.DB_HOST || 'localhost',
     port: parseInt(process.env.DB_PORT, 10) || 3306,
-    user: process.env.DB_USER || 'root',
-    password: process.env.DB_PASSWORD || 'root',
-    database: process.env.DB_NAME || 'dgate_home_db',
+    user: process.env.DB_USER || 'dgatehomes_app',
+    password: process.env.DB_PASSWORD ?? '',
+    database: process.env.DB_NAME || 'dgatehomes',
     connectionLimit: parseInt(process.env.DB_CONNECTION_LIMIT, 10) || 10,
     waitForConnections: true,
     queueLimit: 0,
@@ -76,4 +76,22 @@ const config = {
   },
 };
 
+
+const {
+  createTrustedOrigins,
+  createCorsOriginCheck
+} = require('./trustedOrigins');
+
+const trustedOrigins = createTrustedOrigins(
+  config.nodeEnv,
+  process.env.CLIENT_ORIGIN || ''
+);
+
+config.cors.origin =
+  createCorsOriginCheck(trustedOrigins);
+
+config.clerk.authorizedParties =
+  trustedOrigins.slice();
+
 module.exports = config;
+

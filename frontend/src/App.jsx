@@ -1,3 +1,4 @@
+import { AdminAuthProvider } from './context/AdminAuthProvider';
 import React, { useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ClerkProvider } from '@clerk/clerk-react';
@@ -5,27 +6,72 @@ import { CLERK_PUBLISHABLE_KEY, isClerkConfigured } from './config/clerk';
 import ScrollToTop from './components/common/ScrollToTop';
 import MainLayout from './layouts/MainLayout';
 import AdminLayout from './layouts/AdminLayout';
-import HomePage from './pages/HomePage';
-import PropertiesPage from './pages/PropertiesPage';
-import PropertyDetailPage from './pages/PropertyDetailPage';
-import AboutUsPage from './pages/AboutUsPage';
-import AdminLoginPage from './pages/admin/AdminLoginPage';
-import AdminDashboardPage from './pages/admin/AdminDashboardPage';
-import AdminPropertiesListPage from './pages/admin/AdminPropertiesListPage';
-import AdminPropertyFormPage from './pages/admin/AdminPropertyFormPage';
-import AdminEnquiriesListPage from './pages/admin/AdminEnquiriesListPage';
-import AdminEnquiryDetailPage from './pages/admin/AdminEnquiryDetailPage';
-import AdminAmenitiesPage from './pages/admin/AdminAmenitiesPage';
-import AdminPropertyTypesPage from './pages/admin/AdminPropertyTypesPage';
-import AdminTagsPage from './pages/admin/AdminTagsPage';
-import AdminProjectsPage from './pages/admin/AdminProjectsPage';
-import AdminProjectDetailPage from './pages/admin/AdminProjectDetailPage';
-import AdminSettingsPage from './pages/admin/AdminSettingsPage';
-import AdminAuditLogsPage from './pages/admin/AdminAuditLogsPage';
-import AdminSecurityEventsPage from './pages/admin/AdminSecurityEventsPage';
-import AdminPlaceholderPage from './pages/admin/AdminPlaceholderPage';
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import AdminProtectedRoute from './components/admin/AdminProtectedRoute';
 import AdminSuperAdminRoute from './components/admin/AdminSuperAdminRoute';
+
+const HomePage = React.lazy(() => import('./pages/HomePage'));
+const PropertiesPage = React.lazy(() => import('./pages/PropertiesPage'));
+const PropertyDetailPage = React.lazy(() => import('./pages/PropertyDetailPage'));
+const AboutUsPage = React.lazy(() => import('./pages/AboutUsPage'));
+const AdminLoginPage = React.lazy(() => import('./pages/admin/AdminLoginPage'));
+const AdminDashboardPage = React.lazy(() => import('./pages/admin/AdminDashboardPage'));
+const AdminPropertiesListPage = React.lazy(() => import('./pages/admin/AdminPropertiesListPage'));
+const AdminPropertyFormPage = React.lazy(() => import('./pages/admin/AdminPropertyFormPage'));
+const AdminEnquiriesListPage = React.lazy(() => import('./pages/admin/AdminEnquiriesListPage'));
+const AdminEnquiryDetailPage = React.lazy(() => import('./pages/admin/AdminEnquiryDetailPage'));
+const AdminAmenitiesPage = React.lazy(() => import('./pages/admin/AdminAmenitiesPage'));
+const AdminPropertyTypesPage = React.lazy(() => import('./pages/admin/AdminPropertyTypesPage'));
+const AdminTagsPage = React.lazy(() => import('./pages/admin/AdminTagsPage'));
+const AdminProjectsPage = React.lazy(() => import('./pages/admin/AdminProjectsPage'));
+const AdminProjectDetailPage = React.lazy(() => import('./pages/admin/AdminProjectDetailPage'));
+const AdminSettingsPage = React.lazy(() => import('./pages/admin/AdminSettingsPage'));
+const AdminAuditLogsPage = React.lazy(() => import('./pages/admin/AdminAuditLogsPage'));
+const AdminSecurityEventsPage = React.lazy(() => import('./pages/admin/AdminSecurityEventsPage'));
+
+function RouteLoading() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      className="flex min-h-[40vh] items-center justify-center p-6"
+    >
+      <div className="text-center">
+        <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-[#19134F]" />
+        <p className="text-sm font-medium text-gray-600">
+          Loading page...
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function DeferredPage({ children }) {
+  return (
+    <React.Suspense fallback={<RouteLoading />}>
+      {children}
+    </React.Suspense>
+  );
+}
 
 function AppRoutes() {
   const [enquiryModalOpen, setEnquiryModalOpen] = useState(false);
@@ -33,8 +79,8 @@ function AppRoutes() {
   return (
     <Routes>
       {/* Admin Authentication Login (Login Only) */}
-      <Route path="/admin/login/*" element={<AdminLoginPage />} />
-      <Route path="/admin/login" element={<AdminLoginPage />} />
+      <Route path="/admin/login/*" element={<DeferredPage><AdminLoginPage /></DeferredPage>} />
+      <Route path="/admin/login" element={<DeferredPage><AdminLoginPage /></DeferredPage>} />
 
       {/* Redirect all registration/signup paths to /admin/login */}
       <Route path="/admin/signup" element={<Navigate to="/admin/login" replace />} />
@@ -48,7 +94,7 @@ function AppRoutes() {
         element={
           <AdminProtectedRoute>
             <AdminLayout>
-              <AdminDashboardPage />
+              <DeferredPage><AdminDashboardPage /></DeferredPage>
             </AdminLayout>
           </AdminProtectedRoute>
         }
@@ -58,7 +104,7 @@ function AppRoutes() {
         element={
           <AdminProtectedRoute>
             <AdminLayout>
-              <AdminPropertiesListPage />
+              <DeferredPage><AdminPropertiesListPage /></DeferredPage>
             </AdminLayout>
           </AdminProtectedRoute>
         }
@@ -68,7 +114,7 @@ function AppRoutes() {
         element={
           <AdminProtectedRoute>
             <AdminLayout>
-              <AdminPropertyFormPage />
+              <DeferredPage><AdminPropertyFormPage /></DeferredPage>
             </AdminLayout>
           </AdminProtectedRoute>
         }
@@ -78,7 +124,7 @@ function AppRoutes() {
         element={
           <AdminProtectedRoute>
             <AdminLayout>
-              <AdminPropertyFormPage />
+              <DeferredPage><AdminPropertyFormPage /></DeferredPage>
             </AdminLayout>
           </AdminProtectedRoute>
         }
@@ -88,7 +134,7 @@ function AppRoutes() {
         element={
           <AdminProtectedRoute>
             <AdminLayout>
-              <AdminEnquiriesListPage />
+              <DeferredPage><AdminEnquiriesListPage /></DeferredPage>
             </AdminLayout>
           </AdminProtectedRoute>
         }
@@ -98,7 +144,7 @@ function AppRoutes() {
         element={
           <AdminProtectedRoute>
             <AdminLayout>
-              <AdminEnquiryDetailPage />
+              <DeferredPage><AdminEnquiryDetailPage /></DeferredPage>
             </AdminLayout>
           </AdminProtectedRoute>
         }
@@ -108,7 +154,7 @@ function AppRoutes() {
         element={
           <AdminProtectedRoute>
             <AdminLayout>
-              <AdminAmenitiesPage />
+              <DeferredPage><AdminAmenitiesPage /></DeferredPage>
             </AdminLayout>
           </AdminProtectedRoute>
         }
@@ -118,7 +164,7 @@ function AppRoutes() {
         element={
           <AdminProtectedRoute>
             <AdminLayout>
-              <AdminPropertyTypesPage />
+              <DeferredPage><AdminPropertyTypesPage /></DeferredPage>
             </AdminLayout>
           </AdminProtectedRoute>
         }
@@ -128,7 +174,7 @@ function AppRoutes() {
         element={
           <AdminProtectedRoute>
             <AdminLayout>
-              <AdminTagsPage />
+              <DeferredPage><AdminTagsPage /></DeferredPage>
             </AdminLayout>
           </AdminProtectedRoute>
         }
@@ -138,7 +184,7 @@ function AppRoutes() {
         element={
           <AdminProtectedRoute>
             <AdminLayout>
-              <AdminProjectsPage />
+              <DeferredPage><AdminProjectsPage /></DeferredPage>
             </AdminLayout>
           </AdminProtectedRoute>
         }
@@ -148,7 +194,7 @@ function AppRoutes() {
         element={
           <AdminProtectedRoute>
             <AdminLayout>
-              <AdminProjectDetailPage />
+              <DeferredPage><AdminProjectDetailPage /></DeferredPage>
             </AdminLayout>
           </AdminProtectedRoute>
         }
@@ -159,7 +205,7 @@ function AppRoutes() {
           <AdminProtectedRoute>
             <AdminSuperAdminRoute>
               <AdminLayout>
-                <AdminAuditLogsPage />
+                <DeferredPage><AdminAuditLogsPage /></DeferredPage>
               </AdminLayout>
             </AdminSuperAdminRoute>
           </AdminProtectedRoute>
@@ -171,7 +217,7 @@ function AppRoutes() {
           <AdminProtectedRoute>
             <AdminSuperAdminRoute>
               <AdminLayout>
-                <AdminSecurityEventsPage />
+                <DeferredPage><AdminSecurityEventsPage /></DeferredPage>
               </AdminLayout>
             </AdminSuperAdminRoute>
           </AdminProtectedRoute>
@@ -182,7 +228,7 @@ function AppRoutes() {
         element={
           <AdminProtectedRoute>
             <AdminLayout>
-              <AdminSettingsPage />
+              <DeferredPage><AdminSettingsPage /></DeferredPage>
             </AdminLayout>
           </AdminProtectedRoute>
         }
@@ -198,37 +244,37 @@ function AppRoutes() {
               <Route
                 path="/"
                 element={
-                  <HomePage
+                  <DeferredPage><HomePage
                     enquiryModalOpen={enquiryModalOpen}
                     setEnquiryModalOpen={setEnquiryModalOpen}
-                  />
+                  /></DeferredPage>
                 }
               />
               <Route
                 path="/properties"
                 element={
-                  <PropertiesPage
+                  <DeferredPage><PropertiesPage
                     enquiryModalOpen={enquiryModalOpen}
                     setEnquiryModalOpen={setEnquiryModalOpen}
-                  />
+                  /></DeferredPage>
                 }
               />
               <Route
                 path="/properties/:slug"
                 element={
-                  <PropertyDetailPage
+                  <DeferredPage><PropertyDetailPage
                     enquiryModalOpen={enquiryModalOpen}
                     setEnquiryModalOpen={setEnquiryModalOpen}
-                  />
+                  /></DeferredPage>
                 }
               />
               <Route
                 path="/about-us"
                 element={
-                  <AboutUsPage
+                  <DeferredPage><AboutUsPage
                     enquiryModalOpen={enquiryModalOpen}
                     setEnquiryModalOpen={setEnquiryModalOpen}
-                  />
+                  /></DeferredPage>
                 }
               />
               <Route path="*" element={<Navigate to="/" replace />} />
@@ -256,7 +302,9 @@ export default function App() {
       >
         <BrowserRouter>
           <ScrollToTop />
-          <AppRoutes />
+          <AdminAuthProvider>
+            <AppRoutes />
+          </AdminAuthProvider>
         </BrowserRouter>
       </ClerkProvider>
     );

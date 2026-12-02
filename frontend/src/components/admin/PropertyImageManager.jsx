@@ -1,3 +1,5 @@
+import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
+import { validateMediaFile, requireSavedMedia } from '../../utils/mediaValidation';
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@clerk/clerk-react';
 import {
@@ -41,7 +43,9 @@ export default function PropertyImageManager({
   onImagesChange,
 }) {
   const { getToken } = useAuth();
+  const guardAdminMutation = useAdminMutationGuard();
   const fileInputRef = useRef(null);
+  const stagedFilesRef = useRef([]);
 
   // Saved images from DB
   const [images, setImages] = useState(initialImages);
@@ -75,14 +79,19 @@ export default function PropertyImageManager({
     setHasUnsavedOrder(false);
   }, [initialImages]);
 
-  // Clean up object URLs on unmount
+  useEffect(() => {
+    stagedFilesRef.current = stagedFiles;
+  }, [stagedFiles]);
+
   useEffect(() => {
     return () => {
-      stagedFiles.forEach((item) => {
-        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      stagedFilesRef.current.forEach(item => {
+        if (item.previewUrl) {
+          URL.revokeObjectURL(item.previewUrl);
+        }
       });
     };
-  }, [stagedFiles]);
+  }, []);
 
   const syncUpdatedImages = (updatedList, message = null) => {
     setImages(updatedList);
@@ -97,6 +106,7 @@ export default function PropertyImageManager({
 
   // Validate and stage selected files
   const handleSelectFiles = (fileList) => {
+    if (uploading || savingOrder || activeImageActionId !== null) return;
     setError(null);
     setSuccessMessage(null);
 
@@ -108,23 +118,21 @@ export default function PropertyImageManager({
       return;
     }
 
+    try {
+      incoming.forEach(file => {
+        validateMediaFile(file, 'image', MAX_FILE_SIZE_BYTES);
+      });
+    } catch (err) {
+      setError(err.message);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      return;
+    }
+
     const validItems = [];
+
     for (const file of incoming) {
-      if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-        setError(
-          `Unsupported file "${file.name}". Allowed formats: JPEG, PNG, WEBP, AVIF.`
-        );
-        return;
-      }
-      if (file.size > MAX_FILE_SIZE_BYTES) {
-        setError(
-          `File "${file.name}" exceeds the 10 MB size limit (${(
-            file.size /
-            (1024 * 1024)
-          ).toFixed(2)} MB).`
-        );
-        return;
-      }
       validItems.push({
         file,
         id: `${file.name}-${file.size}-${Date.now()}-${Math.random()}`,
@@ -155,8 +163,8 @@ export default function PropertyImageManager({
   };
 
   // Upload staged files to POST /api/admin/properties/:propertyId/images
-  const handleUploadStaged = async () => {
-    if (stagedFiles.length === 0 || uploading) return;
+  const handleUploadStaged = guardAdminMutation(async () => {
+    if (stagedFiles.length === 0 || uploading || savingOrder || activeImageActionId !== null) return;
 
     setUploading(true);
     setUploadProgress(0);
@@ -184,10 +192,7 @@ export default function PropertyImageManager({
       });
 
       // Verify response contains persisted images before declaring success
-      const uploadedImages = res?.data?.images || res?.data;
-      if (!res?.success || !Array.isArray(uploadedImages)) {
-        throw new Error(res?.message || 'Upload completed but server did not return saved images.');
-      }
+      const uploadedImages = requireSavedMedia(res, 'images');
 
       const uploadedCount = stagedFiles.length;
 
@@ -207,10 +212,11 @@ export default function PropertyImageManager({
       setUploading(false);
       setUploadProgress(0);
     }
-  };
+  });
 
   // Set cover image via PATCH /api/admin/properties/:propertyId/images/:imageId/cover
-  const handleSetCover = async (imageId) => {
+  const handleSetCover = guardAdminMutation(async (imageId) => {
+    if (uploading || savingOrder || activeImageActionId !== null) return;
     setActiveImageActionId(imageId);
     setError(null);
     setSuccessMessage(null);
@@ -219,7 +225,7 @@ export default function PropertyImageManager({
       const token = await getToken();
       const res = await setPropertyCoverImage(token, propertyId, imageId);
       // Verify response contains persisted images before declaring success
-      const updatedImages = res?.data?.images || res?.data;
+      const updatedImages = requireSavedMedia(res, 'images');
       if (Array.isArray(updatedImages)) {
         syncUpdatedImages(updatedImages, 'Cover image updated.');
       }
@@ -228,7 +234,7 @@ export default function PropertyImageManager({
     } finally {
       setActiveImageActionId(null);
     }
-  };
+  });
 
   // Start editing metadata (caption / alt_text)
   const handleStartEditMetadata = (img) => {
@@ -241,7 +247,8 @@ export default function PropertyImageManager({
   };
 
   // Save metadata via PATCH /api/admin/properties/:propertyId/images/:imageId
-  const handleSaveMetadata = async (imageId) => {
+  const handleSaveMetadata = guardAdminMutation(async (imageId) => {
+    if (uploading || savingOrder || activeImageActionId !== null) return;
     setActiveImageActionId(imageId);
     setError(null);
     setSuccessMessage(null);
@@ -253,8 +260,8 @@ export default function PropertyImageManager({
         alt_text: metadataDraft.alt_text.trim() || null,
       });
 
+      const updatedImages = requireSavedMedia(res, 'images');
       setEditingImageId(null);
-      const updatedImages = res?.data?.images || res?.data;
       if (Array.isArray(updatedImages)) {
         syncUpdatedImages(updatedImages, 'Image caption and alt text saved.');
       }
@@ -263,10 +270,11 @@ export default function PropertyImageManager({
     } finally {
       setActiveImageActionId(null);
     }
-  };
+  });
 
   // Delete image via DELETE /api/admin/properties/:propertyId/images/:imageId
-  const handleConfirmDelete = async (imageId) => {
+  const handleConfirmDelete = guardAdminMutation(async (imageId) => {
+    if (uploading || savingOrder || activeImageActionId !== null) return;
     setActiveImageActionId(imageId);
     setError(null);
     setSuccessMessage(null);
@@ -274,13 +282,12 @@ export default function PropertyImageManager({
     try {
       const token = await getToken();
       const res = await deletePropertyImage(token, propertyId, imageId);
+      const updatedImages = requireSavedMedia(res, 'images');
       setConfirmDeleteId(null);
-
-      const updatedImages = res?.data?.images || res?.data;
       if (Array.isArray(updatedImages)) {
         syncUpdatedImages(
           updatedImages,
-          'Image deleted from Cloudinary and database.'
+          'Image removed from the property. Asset cleanup is scheduled.'
         );
       }
     } catch (err) {
@@ -288,7 +295,7 @@ export default function PropertyImageManager({
     } finally {
       setActiveImageActionId(null);
     }
-  };
+  });
 
   // Move image left/right in local array
   const handleMoveImage = (index, direction) => {
@@ -338,8 +345,8 @@ export default function PropertyImageManager({
   };
 
   // Persist reordered images via PATCH /api/admin/properties/:propertyId/images/reorder
-  const handleSaveOrder = async () => {
-    if (!hasUnsavedOrder || savingOrder) return;
+  const handleSaveOrder = guardAdminMutation(async () => {
+    if (!hasUnsavedOrder || savingOrder || uploading || activeImageActionId !== null) return;
 
     setSavingOrder(true);
     setError(null);
@@ -353,7 +360,7 @@ export default function PropertyImageManager({
       }));
 
       const res = await reorderPropertyImages(token, propertyId, orderPayload);
-      const updatedImages = res?.data?.images || res?.data;
+      const updatedImages = requireSavedMedia(res, 'images');
       if (Array.isArray(updatedImages)) {
         syncUpdatedImages(updatedImages, 'Gallery image sort order saved.');
       }
@@ -362,7 +369,7 @@ export default function PropertyImageManager({
     } finally {
       setSavingOrder(false);
     }
-  };
+  });
 
   const handleResetOrder = () => {
     setImages(initialImages || []);

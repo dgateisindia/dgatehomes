@@ -1,43 +1,102 @@
-const config = require('../config/env');
+const { mapDatabaseError } = require('../utils/databaseErrorMapper');
+'use strict';
 
-/**
- * Handle 404 - Not Found for unhandled routes
- */
-function notFoundHandler(req, res, next) {
-  res.status(404).json({
+const AppError = require('../utils/appError');
+
+const {
+  logFailure,
+  safeRequestId
+} = require('../utils/safeServerLogger');
+
+function resolveStatus(error) {
+  if (error?.type === 'entity.parse.failed') {
+    return 400;
+  }
+
+  if (error?.type === 'entity.too.large') {
+    return 413;
+  }
+
+  const status = error?.statusCode ?? error?.status;
+
+  return Number.isInteger(status) &&
+    status >= 400 &&
+    status <= 599
+    ? status
+    : 500;
+}
+
+function resolveMessage(error, status) {
+  if (error?.type === 'entity.parse.failed') {
+    return 'Invalid JSON request body.';
+  }
+
+  if (status === 413) {
+    return 'Request payload is too large.';
+  }
+
+  if (
+    status < 500 &&
+    error instanceof AppError &&
+    error.isOperational === true &&
+    typeof error.message === 'string'
+  ) {
+    return error.message;
+  }
+
+  const messages = {
+    400: 'Invalid request.',
+    401: 'Authentication required.',
+    403: 'Access denied.',
+    404: 'Resource not found.',
+    405: 'Method not allowed.',
+    409: 'Request conflict.',
+    415: 'Unsupported media type.',
+    422: 'Request validation failed.',
+    429: 'Too many requests.',
+    503: 'Service temporarily unavailable.'
+  };
+
+  return messages[status] ||
+    (status < 500
+      ? 'Request could not be completed.'
+      : 'An unexpected server error occurred.');
+}
+
+function notFoundHandler(req, res) {
+  return res.status(404).json({
     success: false,
     status: 'error',
-    message: `Not Found - Cannot ${req.method} ${req.originalUrl}`,
+    message: 'Resource not found.',
+    request_id: safeRequestId(req.id)
   });
 }
 
-/**
- * Centralized error handler middleware.
- * Ensures internal credentials, SQL errors, and sensitive stack traces are never leaked.
- */
-function errorHandler(err, req, res, next) {
-  const statusCode = err.statusCode && Number.isInteger(err.statusCode) ? err.statusCode : 500;
+function errorHandler(error, req, res, next) {
+  error = mapDatabaseError(error);
 
-  // Safe server-side error logging
-  console.error(`[Error] ${req.method} ${req.originalUrl} - status: ${statusCode}:`, err.message);
-  if (config.nodeEnv === 'development' && err.stack) {
-    console.error(err.stack);
+  const statusCode = resolveStatus(error);
+
+  logFailure(
+    'http_error',
+    error,
+    req,
+    statusCode
+  );
+
+  if (res.headersSent) {
+    return next(error);
   }
 
-  // Safe client response: only expose client-facing message if operational and < 500
-  const isSafeClientError = Boolean(err.isOperational && statusCode < 500);
-  const clientMessage = isSafeClientError
-    ? err.message
-    : (statusCode === 404 ? err.message : 'An unexpected server error occurred.');
-
-  res.status(statusCode).json({
+  return res.status(statusCode).json({
     success: false,
     status: 'error',
-    message: clientMessage,
+    message: resolveMessage(error, statusCode),
+    request_id: safeRequestId(req.id)
   });
 }
 
 module.exports = {
   notFoundHandler,
-  errorHandler,
+  errorHandler
 };

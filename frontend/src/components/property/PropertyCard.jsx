@@ -1,7 +1,9 @@
 import React from 'react';
+import { getPropertyCardSummary } from '../../utils/propertyCardSummary';
 import { useNavigate } from 'react-router-dom';
 import { MapPin, Bed, Bath, Maximize2, Sparkles, ArrowUpRight } from 'lucide-react';
 import { formatPrice, formatPriceRange, formatArea, formatAreaRange, formatBhk } from '../../utils/formatters';
+import { summarizeConfigurations } from '../../utils/configurationSummary';
 import { ENABLE_RENT_LISTINGS } from '../../config/listingModes';
 import { getPropertyCoverImage, handlePropertyImageError } from '../../utils/propertyImages';
 
@@ -21,31 +23,13 @@ export default function PropertyCard({ property, onEnquire, onClick }) {
   const isRent = ENABLE_RENT_LISTINGS && property.listing_type === 'rent';
   const isFeatured = Boolean(property.is_featured);
 
-  // Configuration and price derivation
-  const configList = Array.isArray(property.configurations) ? property.configurations : [];
-  const prices = configList.map((c) => Number(c.price)).filter((p) => !Number.isNaN(p) && p > 0);
-  const minPrice = prices.length > 0 ? Math.min(...prices) : (property.price ? Number(property.price) : null);
-  const maxPrices = configList.map((c) => Number(c.max_price || c.price)).filter((p) => !Number.isNaN(p) && p > 0);
-  const maxPrice = maxPrices.length > 0 ? Math.max(...maxPrices) : null;
-
-  const minAreas = configList.map((c) => Number(c.min_area)).filter((a) => !Number.isNaN(a) && a > 0);
-  const lowestMinArea = minAreas.length > 0 ? Math.min(...minAreas) : (property.area ? Number(property.area) : null);
-  const maxAreas = configList.map((c) => Number(c.max_area || c.min_area)).filter((a) => !Number.isNaN(a) && a > 0);
-  const highestMaxArea = maxAreas.length > 0 ? Math.max(...maxAreas) : null;
-
-  const hasMultipleBhks =
-    (Array.isArray(property.bhk_configurations) && property.bhk_configurations.length > 1) ||
-    configList.length > 1;
-
-  const displayPrice =
-    hasMultipleBhks && minPrice
-      ? `Starting from ${formatPrice(minPrice, ENABLE_RENT_LISTINGS ? property.listing_type : 'sale')}`
-      : formatPriceRange(minPrice, maxPrice, ENABLE_RENT_LISTINGS ? property.listing_type : 'sale');
-
-  const displayArea =
-    lowestMinArea && highestMaxArea && highestMaxArea > lowestMinArea
-      ? formatAreaRange(lowestMinArea, highestMaxArea, property.area_unit || 'sqft')
-      : formatArea(property.area || lowestMinArea, property.area_unit);
+  // Configuration-aware display without mutating the property.
+  const summary = getPropertyCardSummary(
+    property,
+    isRent ? 'rent' : 'sale'
+  );
+  const displayPrice = summary.displayPrice;
+  const displayArea = summary.displayArea;
 
   const handleCardClick = (e) => {
     if (onClick) {
@@ -275,8 +259,8 @@ export default function PropertyCard({ property, onEnquire, onClick }) {
         >
           {/* Layout / Bed indicator (conditionally styled for residential) */}
           {property.property_type_segment === 'residential' ||
-          (Array.isArray(property.bhk_configurations) && property.bhk_configurations.length > 0) ||
-          (property.bedrooms != null && property.bedrooms > 0) ? (
+          (summary.bhks.length > 0) ||
+          (summary.bedrooms != null && summary.bedrooms > 0) ? (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.2rem', textAlign: 'center' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', color: 'var(--color-text-muted)' }}>
                 <Bed size={14} />
@@ -285,7 +269,7 @@ export default function PropertyCard({ property, onEnquire, onClick }) {
               <span
                 style={{
                   fontSize:
-                    Array.isArray(property.bhk_configurations) && property.bhk_configurations.length > 1
+                    summary.bhks.length > 1
                       ? '0.76rem'
                       : '0.88rem',
                   fontWeight: '700',
@@ -293,7 +277,7 @@ export default function PropertyCard({ property, onEnquire, onClick }) {
                   lineHeight: '1.2',
                 }}
               >
-                {formatBhk(property.bedrooms, property.bhk_configurations)}
+                {summary.displayBhk}
               </span>
             </div>
           ) : (
@@ -313,7 +297,7 @@ export default function PropertyCard({ property, onEnquire, onClick }) {
               <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', fontWeight: '600' }}>Baths</span>
             </div>
             <span style={{ fontSize: '0.88rem', fontWeight: '700', color: 'var(--color-black)' }}>
-              {property.bathrooms ? `${property.bathrooms}` : 'N/A'}
+              {summary.displayBathrooms}
             </span>
           </div>
 

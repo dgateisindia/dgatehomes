@@ -1,3 +1,5 @@
+import { usePublicPropertyRequest } from '../hooks/usePublicPropertyRequest';
+import { getCorrectedPage, getVisiblePages } from '../utils/publicPropertyPagination';
 import React, { useState, useEffect, useCallback, useMemo, useLayoutEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import {
@@ -43,7 +45,7 @@ const BATHROOM_OPTIONS = [
   { label: '1', value: '1' },
   { label: '2', value: '2' },
   { label: '3', value: '3' },
-  { label: '4+', value: '4' },
+  { label: '4', value: '4' },
 ];
 
 const SORT_OPTIONS = [
@@ -54,7 +56,7 @@ const SORT_OPTIONS = [
 
 export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { propertyTypes, loading: propertyTypesLoading } = usePropertyTypes();
+  const { propertyTypes, loading: propertyTypesLoading, error: propertyTypesError } = usePropertyTypes();
 
   // Local filter state parsed from searchParams via queryHelper
   const parsedFilters = useMemo(() => parsePropertiesQuery(searchParams), [searchParams]);
@@ -77,10 +79,7 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
   // Data fetching state
-  const [properties, setProperties] = useState([]);
-  const [pagination, setPagination] = useState({ page: 1, limit: 12, total: 0, totalPages: 0 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  // Listing request state is managed by usePublicPropertyRequest.
   const [selectedPropertyForEnquiry, setSelectedPropertyForEnquiry] = useState(null);
 
   // Ensure window scroll position resets immediately to the top whenever
@@ -145,13 +144,8 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
     setSearchParams({});
   };
 
-  // Fetch properties whenever query parameters change
-  useEffect(() => {
-    let isMounted = true;
-    setLoading(true);
-    setError(null);
-
-    const apiParams = {
+  // Build request parameters from the current URL.
+  const apiParams = {
       page: pageParam || 1,
       limit: 12,
       sort: sortParam || 'newest',
@@ -169,47 +163,38 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
     if (bathroomsParam) apiParams.bathrooms = Number(bathroomsParam);
     if (featuredParam) apiParams.featured = true;
 
-    propertyService
-      .getProperties(apiParams)
-      .then((res) => {
-        if (!isMounted) return;
-        if (res && res.success) {
-          setProperties(res.data || []);
-          setPagination(res.pagination || { page: 1, limit: 12, total: 0, totalPages: 0 });
-        } else {
-          setProperties([]);
-          setPagination({ page: 1, limit: 12, total: 0, totalPages: 0 });
-        }
-      })
-      .catch((err) => {
-        if (!isMounted) return;
-        console.error('Failed to load properties:', err);
-        setError(err.message || 'Unable to load properties. Please try again.');
-        setProperties([]);
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
+  const listingRequest = usePublicPropertyRequest(apiParams);
+  const { properties, pagination, error, refetch } = listingRequest;
 
-    return () => {
-      isMounted = false;
-    };
-  }, [
-    locationParam,
-    propertyTypeIdParam,
-    listingTypeParam,
-    minPriceParam,
-    maxPriceParam,
-    bedroomsParam,
-    bathroomsParam,
-    featuredParam,
-    sortParam,
-    pageParam,
-  ]);
+  const correctedPage = listingRequest.loading || error
+    ? pageParam
+    : getCorrectedPage(pagination);
+
+  const rawPage = searchParams.get("page");
+  const invalidRawPage = rawPage !== null &&
+    rawPage !== String(pageParam);
+
+  const redirecting = correctedPage !== pageParam || invalidRawPage;
+
+  const loading = listingRequest.loading || redirecting;
+
+  useEffect(() => {
+    if (!redirecting) return;
+
+    const next = new URLSearchParams(searchParams);
+
+    if (correctedPage === 1) {
+      next.delete("page");
+    } else {
+      next.set("page", String(correctedPage));
+    }
+
+    setSearchParams(next, { replace: true });
+  }, [redirecting, correctedPage, searchParams, setSearchParams]);
 
   // Handle page navigation
   const handlePageChange = (newPage) => {
-    if (newPage >= 1 && newPage <= pagination.totalPages) {
+    if (newPage >= 1 && newPage <= pagination.accessiblePages) {
       updateFilters({ page: newPage > 1 ? String(newPage) : undefined }, false);
       window.scrollTo({ top: 220, behavior: 'smooth' });
     }
@@ -462,11 +447,11 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
                     cursor: propertyTypesLoading ? 'not-allowed' : 'pointer',
                     opacity: propertyTypesLoading ? 0.7 : 1,
                   }}
-                  disabled={propertyTypesLoading}
+                  disabled={propertyTypesLoading || Boolean(propertyTypesError)}
                   onFocus={(e) => (e.currentTarget.style.borderColor = 'var(--color-yellow-primary)')}
                   onBlur={(e) => (e.currentTarget.style.borderColor = 'var(--color-border)')}
                 >
-                  <option value="">{propertyTypesLoading ? 'Loading Property Types...' : 'All Property Types'}</option>
+                  <option value="">{propertyTypesLoading ? 'Loading Property Types...' : propertyTypesError ? 'Categories Unavailable' : 'All Property Types'}</option>
                   {propertyTypes.map((pt) => (
                     <option key={pt.id} value={String(pt.id)}>
                       {pt.name}
@@ -675,9 +660,13 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
 
                 <div>
                   <span style={{ fontSize: '1rem', fontWeight: '800', color: 'var(--color-black-heading)' }}>
-                    {loading ? 'Searching properties...' : `${pagination.total} Properties Found`}
+                    {loading
+  ? 'Searching properties...'
+  : error
+    ? 'Properties unavailable'
+    : String(pagination.total) + " Properties Found"}
                   </span>
-                  {pagination.total > 0 && (
+                  {!loading && !error && pagination.total > 0 && (
                     <span style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)', marginLeft: '0.5rem' }}>
                       (Page {pagination.page} of {pagination.totalPages})
                     </span>
@@ -864,7 +853,7 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
                 <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.92rem', marginBottom: '1.5rem' }}>
                   {error}
                 </p>
-                <PrimaryButton variant="primary" onClick={() => updateFilters({})}>
+                <PrimaryButton variant="primary" onClick={refetch}>
                   Retry Search
                 </PrimaryButton>
               </div>
@@ -936,7 +925,7 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
             )}
 
             {/* 5. Pagination Controls */}
-            {!loading && !error && pagination.totalPages > 1 && (
+            {!loading && !error && pagination.accessiblePages > 1 && (
               <div
                 style={{
                   display: 'flex',
@@ -973,12 +962,13 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
                 </button>
 
                 {/* Page Number Pills */}
-                {Array.from({ length: pagination.totalPages }, (_, idx) => idx + 1).map((pNum) => {
+                {getVisiblePages(pagination.page, pagination.accessiblePages).map((pNum) => {
                   const isCurrent = pNum === pagination.page;
                   return (
                     <button
                       key={pNum}
                       type="button"
+                      aria-current={isCurrent ? "page" : undefined}
                       onClick={() => handlePageChange(pNum)}
                       style={{
                         width: '40px',
@@ -1004,7 +994,7 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
                 {/* Next Button */}
                 <button
                   type="button"
-                  disabled={pagination.page >= pagination.totalPages}
+                  disabled={pagination.page >= pagination.accessiblePages}
                   onClick={() => handlePageChange(pagination.page + 1)}
                   style={{
                     display: 'inline-flex',
@@ -1014,11 +1004,11 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
                     borderRadius: 'var(--radius-md)',
                     border: '1.5px solid var(--color-border)',
                     backgroundColor: 'var(--color-white)',
-                    color: pagination.page >= pagination.totalPages ? '#9ca3af' : 'var(--color-black)',
+                    color: pagination.page >= pagination.accessiblePages ? '#9ca3af' : 'var(--color-black)',
                     fontWeight: '700',
                     fontSize: '0.88rem',
-                    cursor: pagination.page >= pagination.totalPages ? 'not-allowed' : 'pointer',
-                    opacity: pagination.page >= pagination.totalPages ? 0.5 : 1,
+                    cursor: pagination.page >= pagination.accessiblePages ? 'not-allowed' : 'pointer',
+                    opacity: pagination.page >= pagination.accessiblePages ? 0.5 : 1,
                     transition: 'all 0.15s',
                   }}
                 >
@@ -1106,7 +1096,7 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
               <select
                 value={propertyTypeIdParam}
                 onChange={(e) => updateFilters({ property_type_id: e.target.value })}
-                disabled={propertyTypesLoading}
+                disabled={propertyTypesLoading || Boolean(propertyTypesError)}
                 style={{
                   width: '100%',
                   padding: '0.65rem',
@@ -1117,7 +1107,7 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
                   cursor: propertyTypesLoading ? 'not-allowed' : 'pointer',
                 }}
               >
-                <option value="">{propertyTypesLoading ? 'Loading Property Types...' : 'All Property Types'}</option>
+                <option value="">{propertyTypesLoading ? 'Loading Property Types...' : propertyTypesError ? 'Categories Unavailable' : 'All Property Types'}</option>
                 {propertyTypes.map((pt) => (
                   <option key={pt.id} value={String(pt.id)}>{pt.name}</option>
                 ))}

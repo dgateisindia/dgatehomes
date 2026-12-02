@@ -1,3 +1,5 @@
+import "../../styles/adminProjectDetail.css";
+import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
@@ -64,6 +66,7 @@ function toInputDate(val) {
 export default function AdminProjectDetailPage() {
   const { id } = useParams();
   const { getToken } = useAuth();
+  const guardAdminMutation = useAdminMutationGuard();
 
   const [project, setProject] = useState(null);
   const [unitTypes, setUnitTypes] = useState([]);
@@ -130,7 +133,7 @@ export default function AdminProjectDetailPage() {
   }, [loadData]);
 
   // Handle Quick Status Transition
-  const handleQuickStatusChange = async (nextStatus) => {
+  const handleQuickStatusChange = guardAdminMutation(async (nextStatus) => {
     if (!project || statusUpdating) return;
     setStatusUpdating(true);
     try {
@@ -146,7 +149,7 @@ export default function AdminProjectDetailPage() {
     } finally {
       setStatusUpdating(false);
     }
-  };
+  });
 
   // Open Edit Project Modal
   const handleOpenEditProject = () => {
@@ -165,7 +168,7 @@ export default function AdminProjectDetailPage() {
   };
 
   // Save Project Details
-  const handleSaveProject = async (e) => {
+  const handleSaveProject = guardAdminMutation(async (e) => {
     e.preventDefault();
     if (!projectForm.name.trim()) {
       setProjectFormError('Project title is required.');
@@ -213,7 +216,7 @@ export default function AdminProjectDetailPage() {
     } finally {
       setProjectSubmitting(false);
     }
-  };
+  });
 
   // Open Add Unit Type Modal
   const handleOpenAddUnitType = () => {
@@ -252,7 +255,7 @@ export default function AdminProjectDetailPage() {
   };
 
   // Save Unit Type
-  const handleSaveUnitType = async (e) => {
+  const handleSaveUnitType = guardAdminMutation(async (e) => {
     e.preventDefault();
     if (!unitTypeForm.name.trim()) {
       setUnitTypeFormError('Unit configuration name is required (e.g., 2 BHK Premium).');
@@ -310,10 +313,10 @@ export default function AdminProjectDetailPage() {
     } finally {
       setUnitTypeSubmitting(false);
     }
-  };
+  });
 
   return (
-    <div className="space-y-6">
+    <div className="admin-project-detail space-y-6">
       {/* Back Link & Breadcrumb */}
       <div className="flex items-center gap-3">
         <Link

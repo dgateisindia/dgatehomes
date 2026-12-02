@@ -1,0 +1,290 @@
+
+/* Scoped to AdminProjectDetailPage only. */
+.admin-project-detail {
+  padding: 1.75rem 2rem;
+  min-width: 0;
+}
+
+.admin-project-detail input,
+.admin-project-detail select,
+.admin-project-detail textarea {
+  min-width: 0;
+  background: #fff;
+}
+
+.admin-project-detail textarea {
+  resize: vertical;
+}
+
+.admin-project-detail button:disabled {
+  cursor: not-allowed;
+}
+
+.admin-project-detail [class~="fixed"] {
+  overflow-y: auto;
+}
+
+.admin-project-detail [class~="fixed"] > div {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+.admin-project-detail [class~="space-y-3"] > * + * {
+  margin-top: .75rem;
+}
+
+.admin-project-detail [class~="space-y-4"] > * + * {
+  margin-top: 1rem;
+}
+
+.admin-project-detail[class~="space-y-6"] > * + *,
+.admin-project-detail [class~="space-y-6"] > * + * {
+  margin-top: 1.5rem;
+}
+
+.admin-project-detail [class~="divide-y"] > * + * {
+  border-top: 1px solid #f1f5f9;
+}
+
+@keyframes project-detail-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes project-detail-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes project-detail-scale {
+  from { transform: scale(.98); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.admin-project-detail [class~="flex"] { display:flex; }
+.admin-project-detail [class~="items-center"] { align-items:center; }
+.admin-project-detail [class~="gap-3"] { gap:0.75rem; }
+.admin-project-detail [class~="inline-flex"] { display:inline-flex; }
+.admin-project-detail [class~="gap-1.5"] { gap:0.375rem; }
+.admin-project-detail [class~="text-xs"] { font-size:.8rem;line-height:1.4; }
+.admin-project-detail [class~="font-semibold"] { font-weight:600; }
+.admin-project-detail [class~="text-slate-500"] { color:#64748b; }
+.admin-project-detail [class~="transition-colors"] { transition:color .15s,background-color .15s,border-color .15s; }
+.admin-project-detail [class~="py-1"] { padding-top:0.25rem;padding-bottom:0.25rem; }
+.admin-project-detail [class~="px-2.5"] { padding-left:0.625rem;padding-right:0.625rem; }
+.admin-project-detail [class~="rounded-lg"] { border-radius:8px; }
+.admin-project-detail [class~="w-3.5"] { width:0.875rem; }
+.admin-project-detail [class~="h-3.5"] { height:0.875rem; }
+.admin-project-detail [class~="text-slate-300"] { color:#cbd5e1; }
+.admin-project-detail [class~="font-medium"] { font-weight:500; }
+.admin-project-detail [class~="text-slate-700"] { color:#334155; }
+.admin-project-detail [class~="truncate"] { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.admin-project-detail [class~="max-w-xs"] { max-width:20rem; }
+.admin-project-detail [class~="gap-2"] { gap:0.5rem; }
+.admin-project-detail [class~="p-3.5"] { padding:0.875rem; }
+.admin-project-detail [class~="rounded-xl"] { border-radius:12px; }
+.admin-project-detail [class~="bg-emerald-50"] { background-color:#ecfdf5; }
+.admin-project-detail [class~="border"] { border:1px solid #e2e8f0; }
+.admin-project-detail [class~="border-emerald-200"] { border-color:#a7f3d0; }
+.admin-project-detail [class~="text-emerald-800"] { color:#065f46; }
+.admin-project-detail [class~="animate-fadeIn"] { animation:project-detail-fade .15s ease; }
+.admin-project-detail [class~="w-4"] { width:1rem; }
+.admin-project-detail [class~="h-4"] { height:1rem; }
+.admin-project-detail [class~="text-emerald-600"] { color:#059669; }
+.admin-project-detail [class~="flex-shrink-0"] { flex-shrink:0; }
+.admin-project-detail [class~="p-4"] { padding:1rem; }
+.admin-project-detail [class~="bg-red-50"] { background-color:#fef2f2; }
+.admin-project-detail [class~="border-red-200"] { border-color:#fecaca; }
+.admin-project-detail [class~="text-red-700"] { color:#b91c1c; }
+.admin-project-detail [class~="justify-between"] { justify-content:space-between; }
+.admin-project-detail [class~="text-red-500"] { color:#ef4444; }
+.admin-project-detail [class~="font-bold"] { font-weight:700; }
+.admin-project-detail [class~="underline"] { text-decoration:underline; }
+.admin-project-detail [class~="ml-4"] { margin-left:1rem; }
+.admin-project-detail [class~="flex-col"] { flex-direction:column; }
+.admin-project-detail [class~="justify-center"] { justify-content:center; }
+.admin-project-detail [class~="py-24"] { padding-top:6rem;padding-bottom:6rem; }
+.admin-project-detail [class~="bg-white"] { background-color:#ffffff; }
+.admin-project-detail [class~="rounded-2xl"] { border-radius:16px; }
+.admin-project-detail [class~="border-slate-100"] { border-color:#f1f5f9; }
+.admin-project-detail [class~="shadow-sm"] { box-shadow:0 2px 6px rgba(15,23,42,.06); }
+.admin-project-detail [class~="w-8"] { width:2rem; }
+.admin-project-detail [class~="h-8"] { height:2rem; }
+.admin-project-detail [class~="text-amber-500"] { color:#d99b15; }
+.admin-project-detail [class~="animate-spin"] { animation:project-detail-spin 1s linear infinite; }
+.admin-project-detail [class~="mb-3"] { margin-bottom:0.75rem; }
+.admin-project-detail [class~="border-slate-200/80"] { border-color:#e2e8f0cc; }
+.admin-project-detail [class~="p-6"] { padding:1.5rem; }
+.admin-project-detail [class~="gap-6"] { gap:1.5rem; }
+.admin-project-detail [class~="pb-6"] { padding-bottom:1.5rem; }
+.admin-project-detail [class~="border-b"] { border-bottom:1px solid #e2e8f0; }
+.admin-project-detail [class~="flex-wrap"] { flex-wrap:wrap; }
+.admin-project-detail [class~="rounded-full"] { border-radius:9999px; }
+.admin-project-detail [class~="uppercase"] { text-transform:uppercase; }
+.admin-project-detail [class~="tracking-wider"] { letter-spacing:.05em; }
+.admin-project-detail [class~="text-slate-400"] { color:#94a3b8; }
+.admin-project-detail [class~="font-mono"] { font-variant-numeric:tabular-nums; }
+.admin-project-detail [class~="text-2xl"] { font-size:1.5rem;line-height:1.25; }
+.admin-project-detail [class~="font-extrabold"] { font-weight:800; }
+.admin-project-detail [class~="text-slate-900"] { color:#19134f; }
+.admin-project-detail [class~="tracking-tight"] { letter-spacing:-.025em; }
+.admin-project-detail [class~="gap-y-2"] { row-gap:0.5rem; }
+.admin-project-detail [class~="gap-x-5"] { column-gap:1.25rem; }
+.admin-project-detail [class~="text-slate-600"] { color:#475569; }
+.admin-project-detail [class~="max-w-md"] { max-width:28rem; }
+.admin-project-detail [class~="gap-2.5"] { gap:0.625rem; }
+.admin-project-detail [class~="px-3"] { padding-left:0.75rem;padding-right:0.75rem; }
+.admin-project-detail [class~="py-2"] { padding-top:0.5rem;padding-bottom:0.5rem; }
+.admin-project-detail [class~="bg-emerald-600"] { background-color:#059669; }
+.admin-project-detail [class~="text-white"] { color:#ffffff; }
+.admin-project-detail [class~="transition-all"] { transition:all .15s ease; }
+.admin-project-detail [class~="bg-slate-700"] { background-color:#334155; }
+.admin-project-detail [class~="px-3.5"] { padding-left:0.875rem;padding-right:0.875rem; }
+.admin-project-detail [class~="bg-slate-100"] { background-color:#f1f5f9; }
+.admin-project-detail [class~="text-slate-800"] { color:#1e293b; }
+.admin-project-detail [class~="border-slate-200/60"] { border-color:#e2e8f099; }
+.admin-project-detail [class~="grid"] { display:grid; }
+.admin-project-detail [class~="grid-cols-2"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.admin-project-detail [class~="gap-4"] { gap:1rem; }
+.admin-project-detail [class~="bg-slate-50/70"] { background-color:#f8fafcb3; }
+.admin-project-detail [class~="text-[11px]"] { font-size:11px;line-height:1.4; }
+.admin-project-detail [class~="block"] { display:block; }
+.admin-project-detail [class~="mb-1"] { margin-bottom:0.25rem; }
+.admin-project-detail [class~="bg-amber-50/40"] { background-color:#fffbeb66; }
+.admin-project-detail [class~="border-amber-100/60"] { border-color:#fef3c799; }
+.admin-project-detail [class~="leading-relaxed"] { line-height:1.65; }
+.admin-project-detail [class~="text-amber-900/80"] { color:#78350fcc; }
+.admin-project-detail [class~="whitespace-pre-line"] { white-space:pre-line; }
+.admin-project-detail [class~="text-lg"] { font-size:1.125rem;line-height:1.35; }
+.admin-project-detail [class~="w-5"] { width:1.25rem; }
+.admin-project-detail [class~="h-5"] { height:1.25rem; }
+.admin-project-detail [class~="mt-0.5"] { margin-top:0.125rem; }
+.admin-project-detail [class~="self-start"] { align-self:flex-start; }
+.admin-project-detail [class~="text-center"] { text-align:center; }
+.admin-project-detail [class~="py-16"] { padding-top:4rem;padding-bottom:4rem; }
+.admin-project-detail [class~="px-4"] { padding-left:1rem;padding-right:1rem; }
+.admin-project-detail [class~="bg-slate-50/60"] { background-color:#f8fafc99; }
+.admin-project-detail [class~="border-dashed"] { border-style:dashed; }
+.admin-project-detail [class~="border-slate-200"] { border-color:#e2e8f0; }
+.admin-project-detail [class~="w-10"] { width:2.5rem; }
+.admin-project-detail [class~="h-10"] { height:2.5rem; }
+.admin-project-detail [class~="mx-auto"] { margin-left:auto;margin-right:auto; }
+.admin-project-detail [class~="mb-2.5"] { margin-bottom:0.625rem; }
+.admin-project-detail [class~="max-w-sm"] { max-width:24rem; }
+.admin-project-detail [class~="mt-1"] { margin-top:0.25rem; }
+.admin-project-detail [class~="mb-4"] { margin-bottom:1rem; }
+.admin-project-detail [class~="py-1.5"] { padding-top:0.375rem;padding-bottom:0.375rem; }
+.admin-project-detail [class~="overflow-x-auto"] { overflow-x:auto; }
+.admin-project-detail [class~="w-full"] { width:100%; }
+.admin-project-detail [class~="text-left"] { text-align:left; }
+.admin-project-detail [class~="border-collapse"] { border-collapse:collapse; }
+.admin-project-detail [class~="bg-slate-50/80"] { background-color:#f8fafccc; }
+.admin-project-detail [class~="py-3"] { padding-top:0.75rem;padding-bottom:0.75rem; }
+.admin-project-detail [class~="text-right"] { text-align:right; }
+.admin-project-detail [class~="py-3.5"] { padding-top:0.875rem;padding-bottom:0.875rem; }
+.admin-project-detail [class~="whitespace-nowrap"] { white-space:nowrap; }
+.admin-project-detail [class~="ml-1.5"] { margin-left:0.375rem; }
+.admin-project-detail [class~="font-normal"] { font-weight:400; }
+.admin-project-detail [class~="gap-1"] { gap:0.25rem; }
+.admin-project-detail [class~="w-3"] { width:0.75rem; }
+.admin-project-detail [class~="h-3"] { height:0.75rem; }
+.admin-project-detail [class~="fixed"] { position:fixed; }
+.admin-project-detail [class~="inset-0"] { inset:0; }
+.admin-project-detail [class~="z-50"] { z-index:1100; }
+.admin-project-detail [class~="bg-slate-950/40"] { background-color:#02061766; }
+.admin-project-detail [class~="backdrop-blur-sm"] { backdrop-filter:blur(4px); }
+.admin-project-detail [class~="shadow-2xl"] { box-shadow:0 24px 50px rgba(15,23,42,.2); }
+.admin-project-detail [class~="max-w-lg"] { max-width:32rem; }
+.admin-project-detail [class~="overflow-hidden"] { overflow:hidden; }
+.admin-project-detail [class~="animate-scaleUp"] { animation:project-detail-scale .15s ease; }
+.admin-project-detail [class~="px-6"] { padding-left:1.5rem;padding-right:1.5rem; }
+.admin-project-detail [class~="py-4"] { padding-top:1rem;padding-bottom:1rem; }
+.admin-project-detail [class~="bg-slate-50/50"] { background-color:#f8fafc7f; }
+.admin-project-detail [class~="text-sm"] { font-size:.875rem;line-height:1.4; }
+.admin-project-detail [class~="p-3"] { padding:0.75rem; }
+.admin-project-detail [class~="justify-end"] { justify-content:flex-end; }
+.admin-project-detail [class~="pt-3"] { padding-top:0.75rem; }
+.admin-project-detail [class~="border-t"] { border-top:1px solid #e2e8f0; }
+.admin-project-detail [class~="grid-cols-3"] { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.admin-project-detail [class~="col-span-2"] { grid-column:span 2/span 2; }
+.admin-project-detail [class~="px-2"] { padding-left:0.5rem;padding-right:0.5rem; }
+.admin-project-detail [class~="py-0.5"] { padding-top:0.125rem;padding-bottom:0.125rem; }
+.admin-project-detail [class~="rounded"] { border-radius:4px; }
+.admin-project-detail [class~="bg-amber-50"] { background-color:#fffbeb; }
+.admin-project-detail [class~="text-amber-800"] { color:#92400e; }
+.admin-project-detail [class~="border-amber-200"] { border-color:#fde68a; }
+.admin-project-detail [class~="hover:text-slate-900"]:hover { color:#19134f; }
+
+.admin-project-detail [class~="hover:bg-slate-100"]:hover { background-color:#f1f5f9; }
+
+.admin-project-detail [class~="hover:text-red-900"]:hover { color:#7f1d1d; }
+
+@media (min-width:640px) { .admin-project-detail [class~="sm:p-8"] { padding:2rem; }
+ }
+
+@media (min-width:1024px) { .admin-project-detail [class~="lg:flex-row"] { flex-direction:row; }
+ }
+
+@media (min-width:1024px) { .admin-project-detail [class~="lg:items-start"] { align-items:flex-start; }
+ }
+
+@media (min-width:1024px) { .admin-project-detail [class~="lg:justify-between"] { justify-content:space-between; }
+ }
+
+@media (min-width:640px) { .admin-project-detail [class~="sm:text-3xl"] { font-size:1.875rem;line-height:1.25; }
+ }
+
+.admin-project-detail [class~="hover:bg-emerald-700"]:hover { background-color:#047857; }
+
+.admin-project-detail [class~="disabled:opacity-50"]:disabled { opacity:.5; }
+
+.admin-project-detail [class~="hover:bg-slate-800"]:hover { background-color:#1e293b; }
+
+.admin-project-detail [class~="hover:bg-slate-200"]:hover { background-color:#e2e8f0; }
+
+@media (min-width:640px) { .admin-project-detail [class~="sm:grid-cols-4"] { grid-template-columns:repeat(4,minmax(0,1fr)); }
+ }
+
+@media (min-width:640px) { .admin-project-detail [class~="sm:flex-row"] { flex-direction:row; }
+ }
+
+@media (min-width:640px) { .admin-project-detail [class~="sm:items-center"] { align-items:center; }
+ }
+
+@media (min-width:640px) { .admin-project-detail [class~="sm:self-auto"] { align-self:auto; }
+ }
+
+.admin-project-detail [class~="hover:bg-amber-50/20"]:hover { background-color:#fffbeb33; }
+
+.admin-project-detail [class~="hover:text-slate-700"]:hover { color:#334155; }
+
+.admin-project-detail [class~="focus:outline-none"]:focus { outline:none; }
+
+.admin-project-detail [class~="focus:ring-2"]:focus { box-shadow:0 0 0 2px #fbbf24; }
+
+.admin-project-detail [class~="focus:ring-amber-400"]:focus { --project-detail-ring:#fbbf24; }
+
+.admin-project-detail [class~="hover:text-slate-800"]:hover { color:#1e293b; }
+
+.admin-project-detail :is(input,select,textarea):focus-visible,
+.admin-project-detail button:focus-visible,
+.admin-project-detail a:focus-visible {
+  outline: 2px solid #d99b15;
+  outline-offset: 2px;
+}
+
+@media (max-width:639px) {
+  .admin-project-detail { padding: 1rem; }
+  .admin-project-detail [class~="grid-cols-2"],
+  .admin-project-detail [class~="grid-cols-3"] {
+    grid-template-columns: minmax(0,1fr);
+  }
+  .admin-project-detail [class~="col-span-2"] {
+    grid-column: auto;
+  }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .admin-project-detail *,
+  .admin-project-detail *::before,
+  .admin-project-detail *::after {
+    animation-duration: .01ms;
+    transition-duration: .01ms;
+  }
+}

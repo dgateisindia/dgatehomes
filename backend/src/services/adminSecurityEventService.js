@@ -1,3 +1,4 @@
+const { normalizeFilters } = require('../utils/auditFilterValidator');
 const adminSecurityEventRepository = require('../repositories/adminSecurityEventRepository');
 
 /**
@@ -7,16 +8,7 @@ const adminSecurityEventRepository = require('../repositories/adminSecurityEvent
  * @returns {Promise<Object>}
  */
 async function listSecurityEvents(queryParams = {}) {
-  const filters = {
-    eventType: queryParams.event_type || queryParams.eventType,
-    severity: queryParams.severity,
-    clerkUserId: queryParams.clerk_user_id || queryParams.clerkUserId,
-    requestId: queryParams.request_id || queryParams.requestId,
-    startDate: queryParams.start_date || queryParams.startDate,
-    endDate: queryParams.end_date || queryParams.endDate,
-    page: parseInt(queryParams.page, 10) || 1,
-    limit: parseInt(queryParams.limit, 10) || 25,
-  };
+  const filters = normalizeFilters(queryParams, 'security');
 
   return adminSecurityEventRepository.getSecurityEvents(filters);
 }

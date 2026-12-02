@@ -1,3 +1,5 @@
+import { normalizePublicPage } from './publicPropertyPagination.js';
+import { normalizeListingType, normalizeBhkFilter } from './publicListingPolicy.js';
 /**
  * Utility helpers for query parameter construction, parsing, and URL synchronization.
  * Ensures consistent filter state handling across Home and Property Listing pages.
@@ -21,9 +23,7 @@ export function buildPropertiesQuery(filters = {}) {
     params.set('property_type_id', String(filters.property_type_id));
   }
 
-  if (filters.listing_type && ['sale', 'rent'].includes(String(filters.listing_type).toLowerCase())) {
-    params.set('listing_type', String(filters.listing_type).toLowerCase());
-  }
+  params.set('listing_type', normalizeListingType(filters.listing_type));
 
   if (filters.min_price !== undefined && filters.min_price !== null && filters.min_price !== '') {
     const num = Number(filters.min_price);
@@ -34,16 +34,14 @@ export function buildPropertiesQuery(filters = {}) {
 
   if (filters.max_price !== undefined && filters.max_price !== null && filters.max_price !== '') {
     const num = Number(filters.max_price);
-    if (!Number.isNaN(num) && num > 0) {
+    if (Number.isFinite(num) && num >= 0) {
       params.set('max_price', String(num));
     }
   }
 
-  if (filters.bedrooms !== undefined && filters.bedrooms !== null && filters.bedrooms !== '') {
-    const num = Number(filters.bedrooms);
-    if (!Number.isNaN(num) && num > 0) {
-      params.set('bedrooms', String(num));
-    }
+  const bedrooms = normalizeBhkFilter(filters.bedrooms);
+  if (bedrooms !== '') {
+    params.set('bedrooms', bedrooms);
   }
 
   if (filters.bathrooms !== undefined && filters.bathrooms !== null && filters.bathrooms !== '') {
@@ -91,14 +89,14 @@ export function parsePropertiesQuery(searchParams) {
   const parsed = {
     location: params.get('location')?.trim() || '',
     property_type_id: params.get('property_type_id') || '',
-    listing_type: params.get('listing_type')?.toLowerCase() || '',
+    listing_type: normalizeListingType(params.get('listing_type')),
     min_price: params.get('min_price') || '',
     max_price: params.get('max_price') || '',
     bedrooms: params.get('bedrooms') || '',
     bathrooms: params.get('bathrooms') || '',
     featured: params.get('featured') === 'true',
     sort: params.get('sort') || 'newest',
-    page: parseInt(params.get('page') || '1', 10) || 1,
+    page: normalizePublicPage(params.get('page')),
   };
 
   return parsed;
@@ -116,6 +114,7 @@ export function parsePropertiesQuery(searchParams) {
 export function updateQueryFilters(currentSearchParams, newFilters = {}, resetPage = true) {
   const current = Object.fromEntries(currentSearchParams.entries());
   const merged = { ...current, ...newFilters };
+  merged.listing_type = normalizeListingType(merged.listing_type);
 
   if (resetPage) {
     delete merged.page;

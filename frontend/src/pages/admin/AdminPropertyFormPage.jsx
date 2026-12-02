@@ -1,4 +1,17 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
+import {
+    normalizeMasterList,
+    buildMasterOptions,
+    selectAllActiveAmenities,
+    masterOptionLabel
+  } from '../../utils/masterAssociationOptions';
+
+  import {
+    getAdminAmenities as getMasterAmenities,
+    getAdminPropertyTypes as getMasterPropertyTypes,
+    getAdminTags as getMasterTags
+  } from '../../services/adminMasterDataService';
+  import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
 import {
@@ -29,13 +42,14 @@ import {
   createAdminProperty,
   updateAdminProperty,
   updateAdminPropertyStatus,
-  getAdminTags,
+
   getAdminProjects,
 } from '../../services/adminPropertyService';
-import { usePropertyTypes } from '../../hooks/usePropertyTypes';
-import { DEFAULT_PROPERTY_TYPES } from '../../config/propertyTypes';
-import { useAmenities } from '../../hooks/useAmenities';
+
+
+
 import { formatPrice, formatPriceRange, formatAreaRange } from '../../utils/formatters';
+import { summarizeConfigurations } from '../../utils/configurationSummary';
 import PrimaryButton from '../../components/common/PrimaryButton';
 import PropertyImageManager from '../../components/admin/PropertyImageManager';
 import PropertyVideoManager from '../../components/admin/PropertyVideoManager';
@@ -58,9 +72,10 @@ export default function AdminPropertyFormPage() {
   const isEditMode = Boolean(id);
   const navigate = useNavigate();
   const { getToken } = useAuth();
+  const guardAdminMutation = useAdminMutationGuard();
 
-  const { propertyTypes, loading: loadingTypes } = usePropertyTypes();
-  const { amenities, loading: loadingAmenities } = useAmenities();
+  const [propertyTypes, setPropertyTypes] = useState([]);
+  const [amenities, setAmenities] = useState([]);
 
   const [availableTags, setAvailableTags] = useState([]);
   const [availableProjects, setAvailableProjects] = useState([]);
@@ -91,6 +106,7 @@ export default function AdminPropertyFormPage() {
   });
 
   const [propertyMeta, setPropertyMeta] = useState({
+    row_version: null,
     status: 'draft',
     slug: '',
     published_at: null,
@@ -102,6 +118,8 @@ export default function AdminPropertyFormPage() {
   });
 
   const [initialLoading, setInitialLoading] = useState(true);
+  const [dependencyError, setDependencyError] = useState(null);
+  const [originalProjectId, setOriginalProjectId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [error, setError] = useState(null);
@@ -110,6 +128,7 @@ export default function AdminPropertyFormPage() {
   // Load tags, projects, and (if edit mode) existing property record
   const loadFormDependencies = useCallback(async () => {
     setInitialLoading(true);
+    setDependencyError(null);
     setError(null);
 
     try {
@@ -129,11 +148,23 @@ export default function AdminPropertyFormPage() {
         throw new Error('Authentication token is required.');
       }
 
+      if (!token) {
+        throw new Error(
+          'Authenticated master data is required. Sign in and retry.'
+        );
+      }
+
+      const [masterAmenityResponse, masterTypeResponse] =
+        await Promise.all([
+          getMasterAmenities(token),
+          getMasterPropertyTypes(token)
+        ]);
+
       const [tagsData, projectsData, propertyBundle] = await Promise.all([
-        token ? getAdminTags(token).catch(() => []) : Promise.resolve([]),
-        token ? getAdminProjects(token).catch(() => []) : Promise.resolve([]),
+        getMasterTags(token),
+        token ? getAdminProjects(token) : Promise.resolve([]),
         isEditMode && token
-          ? getAdminPropertyById(token, id).catch(() => null)
+          ? getAdminPropertyById(token, id)
           : isEditMode && isDevPreview
           ? Promise.resolve({
               property: {
@@ -204,7 +235,70 @@ export default function AdminPropertyFormPage() {
           : Promise.resolve(null),
       ]);
 
-      setAvailableTags(tagsData);
+      if (isEditMode && !propertyBundle?.property) {
+        throw new Error('Property details unavailable.');
+      }
+
+      if (projectsData.some((p) => !Array.isArray(p.unitTypes))) {
+        throw new Error('Project unit selector response is incomplete.');
+      }
+
+      setOriginalProjectId(
+        String(propertyBundle?.property?.project_id ?? '')
+      );
+
+      const linkedTypeId = propertyBundle?.property?.property_type_id;
+
+      if (
+        isEditMode &&
+        (
+          !linkedTypeId ||
+          !Array.isArray(propertyBundle?.amenities) ||
+          !Array.isArray(propertyBundle?.tags)
+        )
+      ) {
+        throw new Error(
+          'Existing master associations are incomplete. Reload the form.'
+        );
+      }
+
+      const masterTypes = normalizeMasterList(
+        masterTypeResponse, 'Property types'
+      );
+
+      const masterAmenities = normalizeMasterList(
+        masterAmenityResponse, 'Amenities'
+      );
+
+      const masterTags = normalizeMasterList(
+        tagsData, 'Property tags'
+      );
+
+      const typeOptions = buildMasterOptions(
+        masterTypes,
+        isEditMode ? [linkedTypeId] : [],
+        'Property types'
+      );
+
+      const amenityOptions = buildMasterOptions(
+        masterAmenities,
+        isEditMode
+          ? propertyBundle.amenities.map(item => item.id)
+          : [],
+        'Amenities'
+      );
+
+      const tagOptions = buildMasterOptions(
+        masterTags,
+        isEditMode
+          ? propertyBundle.tags.map(item => item.id)
+          : [],
+        'Property tags'
+      );
+
+      setPropertyTypes(typeOptions);
+      setAmenities(amenityOptions);
+      setAvailableTags(tagOptions);
       setAvailableProjects(projectsData);
 
       if (isEditMode && propertyBundle && propertyBundle.property) {
@@ -281,6 +375,7 @@ export default function AdminPropertyFormPage() {
         });
 
         setPropertyMeta({
+          row_version: p.row_version,
           status: p.status || 'draft',
           slug: p.slug || '',
           published_at: p.published_at,
@@ -294,7 +389,7 @@ export default function AdminPropertyFormPage() {
       }
     } catch (err) {
       console.error('[AdminPropertyFormPage] Failed to load form data:', err);
-      setError(err.message || 'Failed to load property details.');
+      setDependencyError(err.message || 'Failed to load property details.');
     } finally {
       setInitialLoading(false);
     }
@@ -330,7 +425,7 @@ export default function AdminPropertyFormPage() {
         [name]: type === 'checkbox' ? checked : value,
       };
       // Reset unit type if project changes
-      if (name === 'project_id') {
+      if (name === 'project_id' && String(prev.project_id) !== String(value)) {
         next.project_unit_type_id = '';
       }
       return next;
@@ -372,8 +467,7 @@ export default function AdminPropertyFormPage() {
 
     const idStr = String(formData.property_type_id || '');
     const pt =
-      propertyTypes.find((item) => String(item.id) === idStr) ||
-      DEFAULT_PROPERTY_TYPES.find((item) => String(item.id) === idStr);
+      propertyTypes.find((item) => String(item.id) === idStr);
 
     const segment = (
       (pt && pt.segment) ||
@@ -438,45 +532,16 @@ export default function AdminPropertyFormPage() {
       return null;
     }
 
-    const prices = formData.configurations
-      .map((c) => Number(c.price))
-      .filter((p) => !Number.isNaN(p) && p > 0);
-    const minPrice = prices.length > 0 ? Math.min(...prices) : null;
+    return summarizeConfigurations(
+      formData.configurations,
+      formData.area_unit || 'sqft'
+    );
 
-    const maxPrices = formData.configurations
-      .map((c) => Number(c.max_price || c.price))
-      .filter((p) => !Number.isNaN(p) && p > 0);
-    const maxPrice = maxPrices.length > 0 ? Math.max(...maxPrices) : null;
-
-    const minAreas = formData.configurations
-      .map((c) => Number(c.min_area))
-      .filter((a) => !Number.isNaN(a) && a > 0);
-    const minArea = minAreas.length > 0 ? Math.min(...minAreas) : null;
-
-    const maxAreas = formData.configurations
-      .map((c) => Number(c.max_area || c.min_area))
-      .filter((a) => !Number.isNaN(a) && a > 0);
-    const maxArea = maxAreas.length > 0 ? Math.max(...maxAreas) : null;
-
-    const baths = formData.configurations
-      .map((c) => Number(c.bathrooms))
-      .filter((b) => !Number.isNaN(b) && b >= 0);
-    const minBath = baths.length > 0 ? Math.min(...baths) : null;
-
-    const units = formData.configurations
-      .map((c) => Number(c.units_available))
-      .filter((u) => !Number.isNaN(u) && u >= 0);
-    const totalUnits = units.length > 0 ? units.reduce((a, b) => a + b, 0) : null;
-
-    return {
-      minPrice,
-      maxPrice,
-      minArea,
-      maxArea,
-      minBath,
-      totalUnits,
-    };
-  }, [showBhkSelector, formData.configurations]);
+  }, [
+    showBhkSelector,
+    formData.configurations,
+    formData.area_unit
+  ]);
 
   const handleToggleBhk = (bhk) => {
     setFormData((prev) => {
@@ -620,8 +685,9 @@ export default function AdminPropertyFormPage() {
     });
   };
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = guardAdminMutation(async (e) => {
     e.preventDefault();
+    if (initialLoading || dependencyError) return;
     setSubmitting(true);
     setError(null);
     setSuccessMessage(null);
@@ -647,11 +713,15 @@ export default function AdminPropertyFormPage() {
           : [];
 
       const basePrice =
-        formData.price !== '' && formData.price != null
-          ? Number(formData.price)
-          : derivedConfigSummary?.minPrice || 0;
+        derivedConfigSummary?.minPrice ??
+        (
+          String(formData.price ?? '').trim() === ''
+            ? null
+            : Number(formData.price)
+        );
 
       const payload = {
+        ...(isEditMode ? { row_version: propertyMeta.row_version } : {}),
         title: formData.title.trim(),
         description: formData.description.trim(),
         price: basePrice,
@@ -667,20 +737,20 @@ export default function AdminPropertyFormPage() {
             : null,
         bathrooms:
           showBhkSelector && finalConfigurations.length > 0
-            ? derivedConfigSummary?.minBath
+            ? (derivedConfigSummary?.minBath ?? (formData.bathrooms !== '' ? Number(formData.bathrooms) : null))
             : formData.bathrooms !== ''
             ? Number(formData.bathrooms)
             : null,
         area:
           showBhkSelector && finalConfigurations.length > 0
-            ? derivedConfigSummary?.minArea
+            ? (derivedConfigSummary?.minArea ?? (formData.area !== '' ? Number(formData.area) : null))
             : formData.area !== ''
             ? Number(formData.area)
             : null,
         area_unit: formData.area_unit || 'sqft',
         units_available:
           showBhkSelector && finalConfigurations.length > 0
-            ? derivedConfigSummary?.totalUnits
+            ? (derivedConfigSummary?.unitsKnown ? derivedConfigSummary.totalUnits : (formData.units_available !== '' ? Number(formData.units_available) : null))
             : formData.units_available !== ''
             ? Number(formData.units_available)
             : null,
@@ -701,6 +771,7 @@ export default function AdminPropertyFormPage() {
         if (res.data?.property) {
           setPropertyMeta((prev) => ({
             ...prev,
+            row_version: res.data.property.row_version,
             status: res.data.property.status,
             slug: res.data.property.slug,
           }));
@@ -722,10 +793,10 @@ export default function AdminPropertyFormPage() {
     } finally {
       setSubmitting(false);
     }
-  };
+  });
 
-  const handleStatusTransition = async (newStatus) => {
-    if (!isEditMode) return;
+  const handleStatusTransition = guardAdminMutation(async (newStatus) => {
+    if (!isEditMode || initialLoading || dependencyError) return;
     setStatusUpdating(true);
     setError(null);
     setSuccessMessage(null);
@@ -736,11 +807,13 @@ export default function AdminPropertyFormPage() {
         token,
         id,
         newStatus,
-        `Status changed to ${newStatus} from property editor`
+        `Status changed to ${newStatus} from property editor`,
+        propertyMeta.row_version
       );
       if (res.data?.property) {
         setPropertyMeta((prev) => ({
           ...prev,
+          row_version: res.data.property.row_version,
           status: res.data.property.status,
           published_at: res.data.property.published_at,
           archived_at: res.data.property.archived_at,
@@ -752,7 +825,7 @@ export default function AdminPropertyFormPage() {
     } finally {
       setStatusUpdating(false);
     }
-  };
+  });
 
   if (initialLoading) {
     return (
@@ -761,6 +834,23 @@ export default function AdminPropertyFormPage() {
         <span style={{ fontSize: '0.9rem', fontWeight: '600', color: '#64748b' }}>
           {isEditMode ? 'Loading property configuration...' : 'Preparing property form...'}
         </span>
+      </div>
+    );
+  }
+
+  if (dependencyError) {
+    return (
+      <div role="alert" style={{ padding: '2rem' }}>
+        <p>{dependencyError}</p>
+        <button
+          type="button"
+          onClick={loadFormDependencies}
+        >
+          Retry loading
+        </button>
+        <Link to="/admin/properties">
+          {' '}Back to properties
+        </Link>
       </div>
     );
   }
@@ -884,7 +974,7 @@ export default function AdminPropertyFormPage() {
               <button
                 type="button"
                 onClick={() => handleStatusTransition('published')}
-                disabled={statusUpdating}
+                disabled={statusUpdating || submitting}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -907,7 +997,7 @@ export default function AdminPropertyFormPage() {
               <button
                 type="button"
                 onClick={() => handleStatusTransition('draft')}
-                disabled={statusUpdating}
+                disabled={statusUpdating || submitting}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -930,7 +1020,7 @@ export default function AdminPropertyFormPage() {
               <button
                 type="button"
                 onClick={() => handleStatusTransition('archived')}
-                disabled={statusUpdating}
+                disabled={statusUpdating || submitting}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -1041,13 +1131,13 @@ export default function AdminPropertyFormPage() {
                 required
                 value={formData.property_type_id}
                 onChange={handleInputChange}
-                disabled={loadingTypes}
+                disabled={initialLoading}
                 style={inputStyle}
               >
                 <option value="">Select Property Type</option>
                 {propertyTypes.map((pt) => (
                   <option key={pt.id} value={pt.id}>
-                    {pt.name} ({pt.segment})
+                    {masterOptionLabel(pt)} ({pt.segment})
                   </option>
                 ))}
               </select>
@@ -1142,7 +1232,8 @@ export default function AdminPropertyFormPage() {
                 required={!showBhkSelector || !formData.configurations || formData.configurations.length === 0}
                 min="1"
                 step="any"
-                value={formData.price}
+                value={derivedConfigSummary?.minPrice ?? formData.price}
+                readOnly={derivedConfigSummary?.minPrice != null}
                 onChange={handleInputChange}
                 placeholder={
                   derivedConfigSummary?.minPrice
@@ -1170,10 +1261,10 @@ export default function AdminPropertyFormPage() {
                 Formatted Display Preview
               </div>
               <div style={{ fontSize: '1.35rem', fontWeight: '900', color: 'var(--color-black-heading)', marginTop: '0.2rem' }}>
-                {formData.price
-                  ? formatPrice(formData.price, formData.listing_type)
-                  : derivedConfigSummary?.minPrice
+                {derivedConfigSummary?.minPrice != null
                   ? formatPrice(derivedConfigSummary.minPrice, formData.listing_type)
+                  : formData.price
+                  ? formatPrice(formData.price, formData.listing_type)
                   : '₹ —'}
               </div>
               {isEditMode && (
@@ -1624,7 +1715,7 @@ export default function AdminPropertyFormPage() {
                       <span>Price: {formatPriceRange(derivedConfigSummary.minPrice, derivedConfigSummary.maxPrice)}</span>
                     )}
                     {derivedConfigSummary.minArea && (
-                      <span>Area: {formatAreaRange(derivedConfigSummary.minArea, derivedConfigSummary.maxArea)}</span>
+                      <span>Area: {formatAreaRange(derivedConfigSummary.minArea, derivedConfigSummary.maxArea, formData.area_unit || 'sqft')}</span>
                     )}
                     {derivedConfigSummary.totalUnits != null && (
                       <span>Total Units: {derivedConfigSummary.totalUnits}</span>
@@ -1714,9 +1805,19 @@ export default function AdminPropertyFormPage() {
                 style={inputStyle}
               >
                 <option value="">Standalone Property (No Project)</option>
-                {availableProjects.map((proj) => (
-                  <option key={proj.id} value={proj.id}>
-                    {proj.name} — {proj.location}
+                {availableProjects.filter((proj) =>
+                  ['draft', 'published'].includes(proj.status) ||
+                  String(proj.id) === originalProjectId
+                ).map((proj) => (
+                  <option
+                    key={proj.id}
+                    value={proj.id}
+                    disabled={
+                      proj.status === 'archived' &&
+                      String(formData.project_id) !== String(proj.id)
+                    }
+                  >
+                    {proj.name} — {proj.location} ({proj.status})
                   </option>
                 ))}
               </select>
@@ -1728,7 +1829,15 @@ export default function AdminPropertyFormPage() {
                 name="project_unit_type_id"
                 value={formData.project_unit_type_id}
                 onChange={handleInputChange}
-                disabled={!formData.project_id || selectedProjectUnitTypes.length === 0}
+                disabled={
+                  !formData.project_id ||
+                  selectedProjectUnitTypes.length === 0 ||
+                  availableProjects.some(
+                    (p) =>
+                      String(p.id) === String(formData.project_id) &&
+                      p.status === 'archived'
+                  )
+                }
                 style={{
                   ...inputStyle,
                   backgroundColor:
@@ -1772,7 +1881,9 @@ export default function AdminPropertyFormPage() {
                   onClick={() =>
                     setFormData((prev) => ({
                       ...prev,
-                      amenity_ids: amenities.map((a) => Number(a.id)),
+                      amenity_ids: selectAllActiveAmenities(
+                        amenities, prev.amenity_ids
+                      ),
                     }))
                   }
                   style={{
@@ -1804,7 +1915,7 @@ export default function AdminPropertyFormPage() {
             )}
           </div>
 
-          {loadingAmenities ? (
+          {initialLoading ? (
             <div style={{ color: '#64748b', fontSize: '0.85rem' }}>Loading amenities from MySQL...</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
@@ -1844,7 +1955,7 @@ export default function AdminPropertyFormPage() {
                             onChange={() => handleToggleAmenity(amenity.id)}
                             style={{ accentColor: 'var(--color-brand-amber)' }}
                           />
-                          <span>{amenity.name}</span>
+                          <span>{masterOptionLabel(amenity)}</span>
                         </label>
                       );
                     })}
@@ -1865,7 +1976,7 @@ export default function AdminPropertyFormPage() {
           </div>
 
           {availableTags.length === 0 ? (
-            <div style={{ fontSize: '0.85rem', color: '#64748b' }}>No active tags available.</div>
+            <div style={{ fontSize: '0.85rem', color: '#64748b' }}>No available tags.</div>
           ) : (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem' }}>
               {availableTags.map((tag) => {
@@ -1890,7 +2001,7 @@ export default function AdminPropertyFormPage() {
                     }}
                   >
                     {isSelected ? '✓ ' : '+ '}
-                    {tag.name}
+                    {masterOptionLabel(tag)}
                   </button>
                 );
               })}
@@ -2049,7 +2160,7 @@ export default function AdminPropertyFormPage() {
 
           <PrimaryButton
             type="submit"
-            disabled={submitting}
+            disabled={submitting || statusUpdating}
             style={{
               display: 'inline-flex',
               alignItems: 'center',

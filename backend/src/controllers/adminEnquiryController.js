@@ -1,8 +1,17 @@
+const { readMutationKey } = require('../utils/adminMutationRequest');
 const adminEnquiryService = require('../services/adminEnquiryService');
+const AppError = require('../utils/appError');
 
 function getAdminContext(req) {
+  if (!req.admin?.clerk_user_id) {
+    throw new AppError(
+      'Authenticated administrator required.',
+      403
+    );
+  }
   return {
-    clerkUserId: req.admin?.clerk_user_id || 'system',
+    clerkUserId: req.admin.clerk_user_id,
+    idempotencyKey: readMutationKey(req),
     displayName: req.admin?.display_name || null,
     ipAddress: req.ip || req.connection?.remoteAddress || null,
     userAgent: req.get('user-agent') || null,

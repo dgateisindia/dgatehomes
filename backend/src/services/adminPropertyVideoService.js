@@ -1,10 +1,13 @@
+const { parseMediaId } = require('../utils/adminMediaMutation');
+const { runMediaMutation } = require('../utils/adminMediaMutation');
 const AppError = require('../utils/appError');
+const videoUploadRegistryRepository = require('../repositories/videoUploadRegistryRepository');
+const { validateVideoIdentity, validateVideoMetadata } = require('../utils/videoAssetValidator');
 const config = require('../config/env');
 const {
   createSignedVideoUploadParams,
   verifyCloudinaryVideoAsset,
   generateOptimizedVideoUrls,
-  deleteVideoFromCloudinary,
 } = require('../config/cloudinary');
 const adminPropertyImageRepository = require('../repositories/adminPropertyImageRepository');
 const adminPropertyVideoRepository = require('../repositories/adminPropertyVideoRepository');
@@ -12,13 +15,23 @@ const adminPropertyVideoRepository = require('../repositories/adminPropertyVideo
 /**
  * Validates propertyId and checks that the property exists.
  */
-async function ensurePropertyExists(rawPropertyId) {
+async function ensurePropertyExists(rawPropertyId, connection = undefined) {
+  if (
+    !['string', 'number'].includes(typeof rawPropertyId) ||
+    !/^[1-9][0-9]*$/.test(String(rawPropertyId))
+  ) {
+    throw new AppError(
+      'propertyId must be a valid positive integer',
+      400
+    );
+  }
+
   const propertyId = Number(rawPropertyId);
-  if (!Number.isInteger(propertyId) || propertyId < 1) {
+  if (!Number.isSafeInteger(propertyId) || propertyId < 1) {
     throw new AppError('propertyId must be a valid positive integer', 400);
   }
 
-  const property = await adminPropertyImageRepository.findActivePropertyById(propertyId);
+  const property = await adminPropertyImageRepository.findActivePropertyById(propertyId, connection);
   if (!property) {
     throw new AppError('Property not found', 404);
   }
@@ -32,6 +45,28 @@ async function ensurePropertyExists(rawPropertyId) {
 async function getVideoUploadSignature(rawPropertyId, adminContext) {
   const { propertyId } = await ensurePropertyExists(rawPropertyId);
 
+  if (adminContext?.idempotencyKey != null) {
+    const reservation =
+      await videoUploadRegistryRepository.reserveIdempotentVideoUpload(
+        propertyId,
+        adminContext.actorClerkId,
+        adminContext.idempotencyKey
+      );
+
+    const signParams = createSignedVideoUploadParams(
+      propertyId,
+      reservation.publicId
+    );
+
+    return {
+      ...signParams,
+      uploadToken: reservation.token,
+      maxSizeBytes: config.media?.maxVideoSizeBytes || 50 * 1024 * 1024,
+      allowedTypes: config.media?.allowedVideoTypes ||
+        ["video/mp4", "video/quicktime", "video/webm"],
+    };
+  }
+
   const maxVideosPerProperty = config.media?.maxVideosPerProperty || 3;
   const currentCount = await adminPropertyVideoRepository.countVideosByPropertyId(propertyId);
 
@@ -42,10 +77,20 @@ async function getVideoUploadSignature(rawPropertyId, adminContext) {
     );
   }
 
-  const signParams = createSignedVideoUploadParams(propertyId);
+  const reservation =
+    await videoUploadRegistryRepository.reserveVideoUpload(
+      propertyId,
+      adminContext.actorClerkId
+    );
+
+  const signParams = createSignedVideoUploadParams(
+    propertyId,
+    reservation.publicId
+  );
 
   return {
     ...signParams,
+    uploadToken: reservation.token,
     maxSizeBytes: config.media?.maxVideoSizeBytes || 50 * 1024 * 1024,
     allowedTypes: config.media?.allowedVideoTypes || ['video/mp4', 'video/quicktime', 'video/webm'],
   };
@@ -55,7 +100,7 @@ async function getVideoUploadSignature(rawPropertyId, adminContext) {
  * Verifies newly uploaded Cloudinary video asset and saves record in MySQL.
  * Compensation logic cleans up the Cloudinary video asset if DB persistence fails.
  */
-async function savePropertyVideo(rawPropertyId, rawBody = {}, adminContext) {
+async function savePropertyVideoInternal(rawPropertyId, rawBody = {}, adminContext, mutationInput = null) {
   const { propertyId } = await ensurePropertyExists(rawPropertyId);
 
   const maxVideosPerProperty = config.media?.maxVideosPerProperty || 3;
@@ -68,7 +113,16 @@ async function savePropertyVideo(rawPropertyId, rawBody = {}, adminContext) {
     );
   }
 
-  const publicId = String(rawBody.public_id || '').trim();
+  const publicId = rawBody?.public_id;
+
+  const uploadToken = rawBody?.upload_token;
+
+  await videoUploadRegistryRepository.verifyVideoReservation(
+    propertyId,
+    adminContext.actorClerkId,
+    uploadToken,
+    publicId
+  );
   if (!publicId) {
     throw new AppError('public_id is required', 400);
   }
@@ -76,18 +130,23 @@ async function savePropertyVideo(rawPropertyId, rawBody = {}, adminContext) {
   const expectedFolder = `dgate-homes/properties/${propertyId}/videos`;
 
   // 1. Verify asset with Cloudinary Admin API
-  const asset = await verifyCloudinaryVideoAsset(publicId, expectedFolder);
+  validateVideoIdentity(publicId, expectedFolder);
 
-  // 2. Validate file size (max 50 MB by default)
-  const maxBytes = config.media?.maxVideoSizeBytes || 50 * 1024 * 1024;
-  if (asset.bytes > maxBytes) {
-    // Delete oversized video asset from Cloudinary
-    await deleteVideoFromCloudinary(publicId).catch(() => {});
-    throw new AppError(
-      `Video file size (${(asset.bytes / (1024 * 1024)).toFixed(2)} MB) exceeds the limit of ${(maxBytes / (1024 * 1024)).toFixed(0)} MB.`,
-      400
+  const verifiedAsset =
+    await verifyCloudinaryVideoAsset(
+      publicId,
+      expectedFolder
     );
-  }
+
+  // 2. Validate trusted Cloudinary metadata
+
+  const asset = validateVideoMetadata(
+    verifiedAsset,
+    publicId,
+    config.media?.maxVideoSizeBytes || 50 * 1024 * 1024,
+    config.media?.allowedVideoTypes ||
+      ['video/mp4', 'video/quicktime', 'video/webm']
+  );
 
   // 3. Generate mobile-compatible delivery URLs (H.264/AAC MP4 & JPG poster)
   const { videoUrl, thumbnailUrl } = generateOptimizedVideoUrls(publicId);
@@ -96,12 +155,24 @@ async function savePropertyVideo(rawPropertyId, rawBody = {}, adminContext) {
 
   try {
     // 4. Insert into database
-    await adminPropertyVideoRepository.insertPropertyVideoTransaction(
+    const persistVideo = mutationInput
+      ? (id, data, context) =>
+          adminPropertyVideoRepository.insertIdempotentPropertyVideo(
+            id, data, context, mutationInput
+          )
+      : (id, data, context) =>
+          adminPropertyVideoRepository.insertPropertyVideoTransaction(
+            id, data, context
+          );
+
+    await persistVideo(
       propertyId,
       {
         title: rawTitle ? rawTitle.slice(0, 255) : null,
         video_url: videoUrl || asset.secure_url,
         cloudinary_public_id: publicId,
+        upload_token: uploadToken,
+        secure_url: asset.secure_url,
         thumbnail_url: thumbnailUrl || null,
         duration_seconds: asset.duration,
         file_size_bytes: asset.bytes,
@@ -114,13 +185,9 @@ async function savePropertyVideo(rawPropertyId, rawBody = {}, adminContext) {
 
     return adminPropertyVideoRepository.findVideosByPropertyId(propertyId);
   } catch (dbError) {
-    // Compensation logic: clean up video asset from Cloudinary
-    console.warn(
-      `[Video Compensation] Deleting Cloudinary asset ${publicId} after DB failure for property ${propertyId}`
-    );
-    await deleteVideoFromCloudinary(publicId).catch((err) =>
-      console.error('[Video Compensation Error]', err.message)
-    );
+    // Never delete an asset solely because metadata saving failed.
+    // Durable video cleanup is handled by the registry workflow.
+
     throw dbError;
   }
 }
@@ -136,17 +203,28 @@ async function getPropertyVideos(rawPropertyId) {
 /**
  * Updates video title.
  */
-async function updatePropertyVideoTitle(rawPropertyId, rawVideoId, rawBody = {}, adminContext) {
-  const { propertyId } = await ensurePropertyExists(rawPropertyId);
+async function updatePropertyVideoTitleInternal(rawPropertyId, rawVideoId, rawBody = {}, adminContext, connection = undefined) {
+  const { propertyId } = await ensurePropertyExists(rawPropertyId, connection);
+
+  if (
+    !['string', 'number'].includes(typeof rawVideoId) ||
+    !/^[1-9][0-9]*$/.test(String(rawVideoId))
+  ) {
+    throw new AppError(
+      'videoId must be a valid positive integer',
+      400
+    );
+  }
 
   const videoId = Number(rawVideoId);
-  if (!Number.isInteger(videoId) || videoId < 1) {
+  if (!Number.isSafeInteger(videoId) || videoId < 1) {
     throw new AppError('videoId must be a valid positive integer', 400);
   }
 
   const existing = await adminPropertyVideoRepository.findVideoByIdAndPropertyId(
     videoId,
-    propertyId
+    propertyId,
+    connection
   );
   if (!existing) {
     throw new AppError('Video not found for this property', 404);
@@ -157,17 +235,17 @@ async function updatePropertyVideoTitle(rawPropertyId, rawVideoId, rawBody = {},
     videoId,
     propertyId,
     rawTitle ? rawTitle.slice(0, 255) : null,
-    adminContext
+    adminContext, connection
   );
 
-  return adminPropertyVideoRepository.findVideosByPropertyId(propertyId);
+  return adminPropertyVideoRepository.findVideosByPropertyId(propertyId, connection);
 }
 
 /**
  * Reorders property videos.
  */
-async function reorderPropertyVideos(rawPropertyId, rawBody = {}, adminContext) {
-  const { propertyId } = await ensurePropertyExists(rawPropertyId);
+async function reorderPropertyVideosInternal(rawPropertyId, rawBody = {}, adminContext, connection = undefined) {
+  const { propertyId } = await ensurePropertyExists(rawPropertyId, connection);
 
   if (!Array.isArray(rawBody.videos) || rawBody.videos.length === 0) {
     throw new AppError('videos array is required for reordering', 400);
@@ -176,26 +254,37 @@ async function reorderPropertyVideos(rawPropertyId, rawBody = {}, adminContext) 
   await adminPropertyVideoRepository.reorderVideosTransaction(
     propertyId,
     rawBody.videos,
-    adminContext
+    adminContext, connection
   );
 
-  return adminPropertyVideoRepository.findVideosByPropertyId(propertyId);
+  return adminPropertyVideoRepository.findVideosByPropertyId(propertyId, connection);
 }
 
 /**
  * Deletes a video from MySQL and Cloudinary.
  */
-async function deletePropertyVideo(rawPropertyId, rawVideoId, adminContext) {
-  const { propertyId } = await ensurePropertyExists(rawPropertyId);
+async function deletePropertyVideoInternal(rawPropertyId, rawVideoId, adminContext, connection = undefined) {
+  const { propertyId } = await ensurePropertyExists(rawPropertyId, connection);
+
+  if (
+    !['string', 'number'].includes(typeof rawVideoId) ||
+    !/^[1-9][0-9]*$/.test(String(rawVideoId))
+  ) {
+    throw new AppError(
+      'videoId must be a valid positive integer',
+      400
+    );
+  }
 
   const videoId = Number(rawVideoId);
-  if (!Number.isInteger(videoId) || videoId < 1) {
+  if (!Number.isSafeInteger(videoId) || videoId < 1) {
     throw new AppError('videoId must be a valid positive integer', 400);
   }
 
   const existing = await adminPropertyVideoRepository.findVideoByIdAndPropertyId(
     videoId,
-    propertyId
+    propertyId,
+    connection
   );
   if (!existing) {
     throw new AppError('Video not found for this property', 404);
@@ -205,17 +294,107 @@ async function deletePropertyVideo(rawPropertyId, rawVideoId, adminContext) {
   await adminPropertyVideoRepository.deleteVideoTransaction(
     videoId,
     propertyId,
-    adminContext
+    adminContext, connection
   );
 
-  // 2. Delete from Cloudinary using resource_type: 'video'
-  if (existing.cloudinary_public_id) {
-    await deleteVideoFromCloudinary(existing.cloudinary_public_id).catch((err) =>
-      console.warn(`[Cloudinary Warning] Video deletion failed for ${existing.cloudinary_public_id}:`, err.message)
+    // Cleanup is processed by the durable media outbox.
+
+  return adminPropertyVideoRepository.findVideosByPropertyId(propertyId, connection);
+}
+
+async function updatePropertyVideoTitle(rawPropertyId, rawVideoId, rawBody = {}, adminContext) {
+  return runMediaMutation({
+    operation: "video.title",
+    entityType: "property_video",
+    propertyId: rawPropertyId,
+    targetId: rawVideoId,
+    body: rawBody,
+    actorClerkId: adminContext.actorClerkId,
+    adminContext
+  },
+    connection => updatePropertyVideoTitleInternal(rawPropertyId, rawVideoId, rawBody, adminContext, connection),
+    propertyId => adminPropertyVideoRepository.findVideosByPropertyId(propertyId)
+  );
+}
+
+async function reorderPropertyVideos(rawPropertyId, rawBody = {}, adminContext) {
+  return runMediaMutation({
+    operation: "video.reorder",
+    entityType: "property_video",
+    propertyId: rawPropertyId,
+    targetId: null,
+    body: rawBody,
+    actorClerkId: adminContext.actorClerkId,
+    adminContext
+  },
+    connection => reorderPropertyVideosInternal(rawPropertyId, rawBody, adminContext, connection),
+    propertyId => adminPropertyVideoRepository.findVideosByPropertyId(propertyId)
+  );
+}
+
+async function deletePropertyVideo(rawPropertyId, rawVideoId, adminContext) {
+  return runMediaMutation({
+    operation: "video.delete",
+    entityType: "property_video",
+    propertyId: rawPropertyId,
+    targetId: rawVideoId,
+    body: null,
+    actorClerkId: adminContext.actorClerkId,
+    adminContext
+  },
+    connection => deletePropertyVideoInternal(rawPropertyId, rawVideoId, adminContext, connection),
+    propertyId => adminPropertyVideoRepository.findVideosByPropertyId(propertyId)
+  );
+}
+
+async function savePropertyVideo(rawPropertyId, rawBody = {}, adminContext) {
+  if (adminContext?.idempotencyKey == null) {
+    return savePropertyVideoInternal(
+      rawPropertyId, rawBody, adminContext
     );
   }
 
-  return adminPropertyVideoRepository.findVideosByPropertyId(propertyId);
+  const propertyId = parseMediaId(rawPropertyId);
+
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    throw new AppError("Invalid video attachment payload.", 400);
+  }
+
+  const input = {
+    actorClerkId: adminContext.actorClerkId,
+    operation: "video.attach",
+    idempotencyKey: adminContext.idempotencyKey,
+    payload: { propertyId, body: rawBody }
+  };
+
+  const completed =
+    await adminPropertyVideoRepository.findCompletedVideoAttachment(
+      input, propertyId
+    );
+
+  if (completed) {
+    return adminPropertyVideoRepository.findVideosByPropertyId(propertyId);
+  }
+
+  try {
+    return await savePropertyVideoInternal(
+      rawPropertyId, rawBody, adminContext, input
+    );
+  } catch (error) {
+    // Another concurrent request may have committed while
+    // this request was checking the external video asset.
+    // Recheck the durable receipt without repeating a write.
+    const recovered =
+      await adminPropertyVideoRepository.findCompletedVideoAttachment(
+        input, propertyId
+      );
+
+    if (recovered) {
+      return adminPropertyVideoRepository.findVideosByPropertyId(propertyId);
+    }
+
+    throw error;
+  }
 }
 
 module.exports = {

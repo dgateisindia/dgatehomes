@@ -3,27 +3,139 @@ const adminEnquiryRepository = require('../repositories/adminEnquiryRepository')
 
 const VALID_STATUSES = ['new', 'contacted', 'in_progress', 'closed'];
 
+function validatePayload(payload) {
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    Array.isArray(payload)
+  ) {
+    throw new AppError('Invalid request payload.', 400);
+  }
+}
+
+function readNote(payload, max = 2000, required = false) {
+  validatePayload(payload);
+
+  if (payload.note == null) {
+    if (required) {
+      throw new AppError('Note content is required.', 400);
+    }
+
+    return null;
+  }
+
+  if (typeof payload.note !== 'string') {
+    throw new AppError('Note must be a string.', 400);
+  }
+
+  const note = payload.note.trim();
+
+  if (!note && required) {
+    throw new AppError('Note content is required.', 400);
+  }
+
+  if ([...note].length > max) {
+    throw new AppError('Note exceeds maximum length.', 400);
+  }
+
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(note)) {
+    throw new AppError('Note contains unsupported characters.', 400);
+  }
+
+  return note || null;
+}
+
+function validateActor(adminContext) {
+  const id = adminContext?.clerkUserId;
+
+  if (
+    typeof id !== 'string' ||
+    !/^user_[A-Za-z0-9]+$/.test(id) ||
+    id.length > 255
+  ) {
+    throw new AppError('Authenticated administrator required.', 403);
+  }
+}
+
+function requireUpdated(result) {
+  if (!result) {
+    throw new AppError('Enquiry not found.', 404);
+  }
+
+  return result;
+}
+
 /**
  * Validates and converts an enquiry ID parameter into a positive integer.
  */
 function parseEnquiryId(rawId) {
-  const enquiryId = Number(rawId);
-  if (!Number.isInteger(enquiryId) || enquiryId < 1) {
-    throw new AppError('Enquiry ID must be a valid positive integer.', 400);
+  const validType =
+    typeof rawId === 'number' ||
+    (
+      typeof rawId === 'string' &&
+      /^[1-9][0-9]*$/.test(rawId)
+    );
+
+  const id = Number(rawId);
+
+  if (!validType || !Number.isSafeInteger(id) || id < 1) {
+    throw new AppError(
+      'Enquiry ID must be a valid positive safe integer.',
+      400
+    );
   }
-  return enquiryId;
+
+  return id;
 }
 
 /**
  * Converts a Date object or valid date/time string into a MySQL-compatible 'YYYY-MM-DD HH:mm:ss' string.
  */
 function toMysqlDatetimeString(input) {
-  if (!input) return null;
-  const d = new Date(input);
-  if (Number.isNaN(d.getTime())) {
-    throw new AppError('Invalid date/time format. Please provide a valid ISO date or datetime string.', 400);
+  if (typeof input !== 'string') {
+    throw new AppError('Invalid date/time format.', 400);
   }
-  return d.toISOString().slice(0, 19).replace('T', ' ');
+
+  const value = input.trim();
+
+  const match = value.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})?$/
+  );
+
+  if (!match) {
+    throw new AppError('Invalid date/time format.', 400);
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6] || 0);
+
+  const check = new Date(
+    Date.UTC(year, month - 1, day, hour, minute, second)
+  );
+
+  if (
+    year < 1000 ||
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
+    throw new AppError('Invalid calendar date/time.', 400);
+  }
+
+  const parsed = new Date(value);
+
+  if (Number.isNaN(parsed.getTime())) {
+    throw new AppError('Invalid date/time format.', 400);
+  }
+
+  return parsed.toISOString().slice(0, 19).replace('T', ' ');
 }
 
 /**
@@ -90,14 +202,16 @@ async function getEnquiryById(rawId) {
  * Updates an enquiry's status in an atomic MySQL transaction with activity logging.
  */
 async function updateEnquiryStatus(rawId, payload = {}, adminContext) {
+  validatePayload(payload);
+  validateActor(adminContext);
   const enquiryId = parseEnquiryId(rawId);
 
-  const newStatus = payload.status ? String(payload.status).trim() : '';
+  const newStatus = typeof payload.status === 'string' ? payload.status.trim() : '';
   if (!VALID_STATUSES.includes(newStatus)) {
     throw new AppError(`Invalid status "${newStatus}". Allowed values: ${VALID_STATUSES.join(', ')}.`, 400);
   }
 
-  const note = payload.note && typeof payload.note === 'string' ? payload.note.trim() : null;
+  const note = readNote(payload);
   if (note && note.length > 2000) {
     throw new AppError('Status update note must not exceed 2000 characters.', 400);
   }
@@ -115,26 +229,40 @@ async function updateEnquiryStatus(rawId, payload = {}, adminContext) {
     adminContext
   );
 
-  return updated;
+  return requireUpdated(updated);
 }
 
 /**
  * Assigns an enquiry to an active administrator in an atomic MySQL transaction.
  */
 async function assignEnquiry(rawId, payload = {}, adminContext) {
+  validatePayload(payload);
+  validateActor(adminContext);
   const enquiryId = parseEnquiryId(rawId);
 
-  const targetClerkUserId = payload.assigned_to_clerk_user_id
-    ? String(payload.assigned_to_clerk_user_id).trim()
-    : '';
+  const targetClerkUserId =
+    typeof payload.assigned_to_clerk_user_id === 'string'
+      ? payload.assigned_to_clerk_user_id
+      : '';
+
+  if (
+    !/^user_[A-Za-z0-9]+$/.test(targetClerkUserId) ||
+    targetClerkUserId.length > 255
+  ) {
+    throw new AppError('Invalid administrator identity.', 400);
+  }
 
   if (!targetClerkUserId) {
     throw new AppError('assigned_to_clerk_user_id is required.', 400);
   }
 
   // Verify target admin exists and is active in admin_profiles
-  const targetAdmin = await adminEnquiryRepository.findAdminByClerkUserId(targetClerkUserId);
-  if (!targetAdmin || !targetAdmin.is_active) {
+  const targetAdmin = adminContext.idempotencyKey != null
+    ? { clerk_user_id: targetClerkUserId }
+    : await adminEnquiryRepository.findAdminByClerkUserId(targetClerkUserId);
+
+  if (adminContext.idempotencyKey == null &&
+      (!targetAdmin || !targetAdmin.is_active)) {
     throw new AppError('The specified administrator does not exist or is inactive.', 400);
   }
 
@@ -144,7 +272,7 @@ async function assignEnquiry(rawId, payload = {}, adminContext) {
     throw new AppError('Enquiry not found.', 404);
   }
 
-  const note = payload.note && typeof payload.note === 'string' ? payload.note.trim() : null;
+  const note = readNote(payload);
   if (note && note.length > 1000) {
     throw new AppError('Assignment note must not exceed 1000 characters.', 400);
   }
@@ -156,13 +284,15 @@ async function assignEnquiry(rawId, payload = {}, adminContext) {
     adminContext
   );
 
-  return updated;
+  return requireUpdated(updated);
 }
 
 /**
  * Schedules a follow-up for an enquiry in an atomic MySQL transaction.
  */
 async function addEnquiryFollowUp(rawId, payload = {}, adminContext) {
+  validatePayload(payload);
+  validateActor(adminContext);
   const enquiryId = parseEnquiryId(rawId);
 
   if (!payload.next_follow_up_at) {
@@ -171,7 +301,7 @@ async function addEnquiryFollowUp(rawId, payload = {}, adminContext) {
 
   const mysqlDatetime = toMysqlDatetimeString(payload.next_follow_up_at);
 
-  const note = payload.note && typeof payload.note === 'string' ? payload.note.trim() : null;
+  const note = readNote(payload);
   if (note && note.length > 2000) {
     throw new AppError('Follow-up note must not exceed 2000 characters.', 400);
   }
@@ -189,16 +319,18 @@ async function addEnquiryFollowUp(rawId, payload = {}, adminContext) {
     adminContext
   );
 
-  return updated;
+  return requireUpdated(updated);
 }
 
 /**
  * Adds an internal note to an enquiry in an atomic MySQL transaction.
  */
 async function addEnquiryNote(rawId, payload = {}, adminContext) {
+  validatePayload(payload);
+  validateActor(adminContext);
   const enquiryId = parseEnquiryId(rawId);
 
-  const note = payload.note ? String(payload.note).trim() : '';
+  const note = readNote(payload, 2000, true);
   if (!note) {
     throw new AppError('Note content is required.', 400);
   }
@@ -218,7 +350,7 @@ async function addEnquiryNote(rawId, payload = {}, adminContext) {
     adminContext
   );
 
-  return updated;
+  return requireUpdated(updated);
 }
 
 /**

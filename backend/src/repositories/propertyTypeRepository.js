@@ -14,7 +14,7 @@ async function findActivePropertyTypes() {
       sort_order
     FROM property_types
     WHERE is_active = ?
-    ORDER BY sort_order ASC, name ASC
+    ORDER BY sort_order ASC, name ASC, id ASC
   `;
 
   const [rows] = await pool.query(query, [1]);
