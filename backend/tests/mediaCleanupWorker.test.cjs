@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const { assertMediaEnvironment } =
+const { assertMediaEnvironment, assertMediaPublicId } =
   require('../src/utils/mediaEnvironmentGuard');
 
 const workerSource = fs.readFileSync(
@@ -20,12 +20,12 @@ function fixture(options = {}) {
       database: 'dgatehomes'
     },
     cloudinary: {
-      cloudName: 'gfpqtstn'
+      cloudName: 'dgatehomes', rootFolder: 'development'
     }
   };
 
   if (options.unsafeEnvironment) {
-    config.cloudinary.cloudName = 'dgatehomes';
+    config.cloudinary.rootFolder = 'production';
   }
 
   const job = {
@@ -33,9 +33,9 @@ function fixture(options = {}) {
     registry_id: null,
     property_id: 91,
     resource_type: 'image',
-    cloud_name: 'gfpqtstn',
+    cloud_name: 'dgatehomes',
     cloudinary_public_id:
-      'dgate-homes/properties/91/mock-test-asset',
+      'development/properties/91/mock-test-asset',
     attempt_count: 0,
     max_attempts: 5,
     ...options.job
@@ -142,7 +142,7 @@ function fixture(options = {}) {
     '../config/env': config,
 
     '../utils/mediaEnvironmentGuard': {
-      assertMediaEnvironment
+      assertMediaEnvironment, assertMediaPublicId
     },
 
     '../config/cloudinary': {
@@ -248,11 +248,14 @@ test('CLEANUP: safe preview is read-only', async () => {
 });
 
 const invalidJobs = [
-  ['production cloud', {
-    cloud_name: 'dgatehomes'
+  ['production public ID', { cloudinary_public_id: 'production/properties/91/mock-asset' }],
+  ['legacy public ID', { cloudinary_public_id: 'dgate-homes/properties/91/mock-asset' }],
+  ['video ID as image', { cloudinary_public_id: 'development/properties/91/videos/mock-asset' }],
+  ['old cloud', {
+    cloud_name: 'gfpqtstn'
   }],
   ['wrong property path', {
-    cloudinary_public_id: 'dgate-homes/properties/90/mock-asset'
+    cloudinary_public_id: 'development/properties/90/mock-asset'
   }],
   ['missing property identity', {
     property_id: null
@@ -282,7 +285,7 @@ test('CLEANUP: attached image protected', async () => {
 const videoJob = {
   resource_type: 'video',
   cloudinary_public_id:
-    'dgate-homes/properties/91/videos/mock-video'
+    'development/properties/91/videos/mock-video'
 };
 
 test('CLEANUP: attached video protected', async () => {

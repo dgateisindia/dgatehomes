@@ -1,3 +1,4 @@
+const { propertyMediaFolder, assertMediaPublicId } = require('../utils/mediaEnvironmentGuard');
 const { randomUUID } = require('node:crypto');
 const { pool } = require('../config/db');
 const config = require('../config/env');
@@ -34,9 +35,7 @@ async function reserveImageUpload(
   const token = randomUUID();
 
   const publicId =
-    'dgate-homes/properties/' +
-    propertyId +
-    '/' +
+    propertyMediaFolder(config, propertyId) + '/' +
     token;
 
   const values = [
@@ -96,6 +95,7 @@ async function reserveImageUpload(
 }
 
 async function markImageUploaded(reservation, uploaded) {
+  assertMediaPublicId(config, reservation.publicId, 'image', reservation.propertyId);
 
   if (
     !uploaded ||
@@ -129,6 +129,7 @@ async function markImageUploaded(reservation, uploaded) {
 }
 
 async function attachImageUpload(connection, propertyId, asset) {
+  assertMediaPublicId(config, asset.public_id, 'image', propertyId);
 
   if (!asset.upload_token) {
     throw new AppError('Upload reservation is required', 500);

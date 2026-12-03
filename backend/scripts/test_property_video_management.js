@@ -1,6 +1,8 @@
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 const { pool } = require('../src/config/db');
+const config = require('../src/config/env');
+const { propertyMediaFolder } = require('../src/utils/mediaEnvironmentGuard');
 const {
   createSignedVideoUploadParams,
   generateOptimizedVideoUrls,
@@ -27,21 +29,21 @@ async function runTests() {
 
     // 2. Test signature generation
     console.log('\n1. Testing createSignedVideoUploadParams...');
-    const signParams = createSignedVideoUploadParams(testProp.id);
+    const testPublicId = propertyMediaFolder(config, testProp.id, 'video') + '/test_walkthrough_sample';
+    const signParams = createSignedVideoUploadParams(testProp.id, testPublicId);
     console.log('Signed params:', {
       cloudName: signParams.cloudName,
-      folder: signParams.folder,
+      folder: signParams.assetFolder,
       timestamp: signParams.timestamp,
       hasSignature: Boolean(signParams.signature),
     });
-    if (!signParams.signature || !signParams.folder.includes(String(testProp.id))) {
+    if (!signParams.signature || !signParams.assetFolder.includes(String(testProp.id))) {
       throw new Error('Signature generation failed!');
     }
     console.log('Signature generation: PASS');
 
     // 3. Test optimized URL generator
     console.log('\n2. Testing generateOptimizedVideoUrls...');
-    const testPublicId = `dgate-homes/properties/${testProp.id}/videos/test_walkthrough_sample`;
     const urls = generateOptimizedVideoUrls(testPublicId);
     console.log('Optimized URLs:', urls);
     if (!urls.videoUrl.includes('vc_h264') || !urls.thumbnailUrl.includes('so_1')) {

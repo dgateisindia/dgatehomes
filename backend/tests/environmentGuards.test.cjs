@@ -47,7 +47,7 @@ function development() {
       user: 'local_test_user'
     },
     cloudinary: {
-      cloudName: 'gfpqtstn'
+      cloudName: 'dgatehomes', rootFolder: 'development'
     }
   };
 }
@@ -61,7 +61,7 @@ function production() {
       user: 'production_test_user'
     },
     cloudinary: {
-      cloudName: 'dgatehomes'
+      cloudName: 'dgatehomes', rootFolder: 'production'
     }
   };
 }
@@ -202,10 +202,10 @@ allowed(
 );
 
 blocked(
-  'MEDIA: development using production cloud rejected',
+  'MEDIA: development using production folder rejected',
   assertMediaEnvironment,
   development,
-  c => c.cloudinary.cloudName = 'dgatehomes'
+  c => c.cloudinary.rootFolder = 'production'
 );
 
 blocked(
@@ -256,3 +256,23 @@ blocked(
   development,
   c => c.cloudinary.cloudName = 'unknown_cloud'
 );
+
+blocked('MEDIA: missing root rejected', assertMediaEnvironment, development, c => delete c.cloudinary.rootFolder);
+blocked('MEDIA: production using development folder rejected', assertMediaEnvironment, production, c => c.cloudinary.rootFolder = 'development');
+blocked('MEDIA: old development cloud rejected', assertMediaEnvironment, development, c => c.cloudinary.cloudName = 'gfpqtstn');
+test('MEDIA: strict property and media type boundary in both directions', () => {
+  const { propertyMediaFolder, assertMediaPublicId } = mediaModule;
+  for (const factory of [development, production]) {
+    const c = factory();
+    const root = c.cloudinary.rootFolder;
+    const other = root === 'production' ? 'development' : 'production';
+    const folder = propertyMediaFolder(c, 91);
+    assert.equal(folder, root + '/properties/91');
+    assert.equal(assertMediaPublicId(c, folder + '/a-1', 'image', 91), folder + '/a-1');
+    assert.equal(assertMediaPublicId(c, folder + '/videos/a-1', 'video', 91), folder + '/videos/a-1');
+    for (const id of [other + '/properties/91/a-1', folder + '/videos/a-1', folder + '/a-1\n', folder + '//a', root + '/properties/911/a-1', 'dgate-homes/properties/91/a']) {
+      assert.throws(() => assertMediaPublicId(c, id, 'image', 91));
+    }
+    assert.throws(() => propertyMediaFolder(c, '../production'));
+  }
+});

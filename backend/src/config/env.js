@@ -59,6 +59,7 @@ const config = {
   },
   cloudinary: {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
+    rootFolder: process.env.CLOUDINARY_ROOT_FOLDER || '',
     apiKey: process.env.CLOUDINARY_API_KEY || '',
     apiSecret: process.env.CLOUDINARY_API_SECRET || '',
   },

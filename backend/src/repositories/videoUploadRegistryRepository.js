@@ -1,3 +1,4 @@
+const { propertyMediaFolder } = require('../utils/mediaEnvironmentGuard');
 const { executeIdempotentMutation } = require('../utils/adminMutationIdempotency');
 const { randomUUID } = require('node:crypto');
 const { pool } = require('../config/db');
@@ -16,9 +17,7 @@ async function reserveVideoUpload(propertyId, actor, callerConnection = null) {
   const token = randomUUID();
 
   const publicId =
-    'dgate-homes/properties/' +
-    propertyId +
-    '/videos/' +
+    propertyMediaFolder(config, propertyId, 'video') + '/' +
     token;
 
   const cloudName = config.cloudinary.cloudName;
@@ -120,9 +119,7 @@ async function verifyVideoReservation(
     !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(token) ||
     !actor ||
     publicId !==
-      'dgate-homes/properties/' +
-      propertyId +
-      '/videos/' +
+      propertyMediaFolder(config, propertyId, 'video') + '/' +
       token
   ) {
     throw new AppError(
@@ -248,7 +245,7 @@ async function findReusableVideoReservation(id, propertyId, actor) {
   if (typeof reservation.token !== "string" ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(reservation.token) ||
       reservation.publicId !==
-      "dgate-homes/properties/" + propertyId + "/videos/" + reservation.token) {
+      propertyMediaFolder(config, propertyId, 'video') + '/' + reservation.token) {
     throw new Error("Invalid stored video reservation identity.");
   }
 

@@ -1,6 +1,6 @@
 const { pool } = require('../config/db');
 const config = require('../config/env');
-const { assertMediaEnvironment } = require('../utils/mediaEnvironmentGuard');
+const { assertMediaEnvironment, assertMediaPublicId } = require('../utils/mediaEnvironmentGuard');
 // ENV-R04A: fail closed before cleanup access
 const { deleteFromCloudinary, deleteVideoFromCloudinary } = require('../config/cloudinary');
 
@@ -16,22 +16,13 @@ function safePublicId(job) {
     return null;
   }
 
-  const prefix =
-    'dgate-homes/properties/' + propertyId + '/' +
-    (job.resource_type === 'video' ? 'videos/' : '');
-
-  if (
-    !['image', 'video'].includes(job.resource_type) ||
-    job.cloud_name !== config.cloudinary.cloudName ||
-    !id.startsWith(prefix) ||
-    !/^[A-Za-z0-9_/-]+$/.test(id) ||
-    id.length > 255 ||
-    id.length <= prefix.length
-  ) {
+  if (job.cloud_name !== config.cloudinary.cloudName) return null;
+  try {
+    return assertMediaPublicId(config, id, job.resource_type, propertyId);
+  } catch {
     return null;
   }
 
-  return id;
 }
 
 

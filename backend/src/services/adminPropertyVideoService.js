@@ -1,3 +1,4 @@
+const { propertyMediaFolder } = require('../utils/mediaEnvironmentGuard');
 const { parseMediaId } = require('../utils/adminMediaMutation');
 const { runMediaMutation } = require('../utils/adminMediaMutation');
 const AppError = require('../utils/appError');
@@ -127,7 +128,7 @@ async function savePropertyVideoInternal(rawPropertyId, rawBody = {}, adminConte
     throw new AppError('public_id is required', 400);
   }
 
-  const expectedFolder = `dgate-homes/properties/${propertyId}/videos`;
+  const expectedFolder = propertyMediaFolder(config, propertyId, 'video');
 
   // 1. Verify asset with Cloudinary Admin API
   validateVideoIdentity(publicId, expectedFolder);

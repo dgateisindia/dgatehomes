@@ -476,7 +476,7 @@ export default function AdminSettingsPage() {
               subtext="Property photo galleries & cover images"
               badge={system.cloudinaryConfigured ? 'Connected' : 'Unconfigured'}
               badgeVariant={system.cloudinaryConfigured ? 'success' : 'neutral'}
-              value={system.cloudinaryCloudName ? `Cloud: ${system.cloudinaryCloudName}` : null}
+              value={system.cloudinaryCloudName ? `Cloud: ${system.cloudinaryCloudName} / ${system.cloudinaryRootFolder || "Not configured"}` : null}
             />
             <SettingRow
               label="MySQL Database Engine"

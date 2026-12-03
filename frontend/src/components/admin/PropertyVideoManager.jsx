@@ -169,6 +169,7 @@ export default function PropertyVideoManager({
       formData.append('timestamp', signParams.timestamp);
       formData.append('signature', signParams.signature);
       formData.append('public_id', signParams.publicId);
+      formData.append('asset_folder', signParams.assetFolder);
       formData.append('overwrite', 'false');
 
       xhr.send(formData);

@@ -1,7 +1,7 @@
 const { mapCloudinaryError } = require('../utils/cloudinaryErrorMapper');
 const cloudinary = require('cloudinary').v2;
 const config = require('./env');
-const { assertMediaEnvironment } = require('../utils/mediaEnvironmentGuard');
+const { assertMediaEnvironment, propertyMediaFolder, assertMediaPublicId } = require('../utils/mediaEnvironmentGuard');
 const AppError = require('../utils/appError');
 const { validateVideoIdentity } = require('../utils/videoAssetValidator');
 
@@ -59,10 +59,10 @@ function validateCloudinaryConfig() {
 
 /**
  * Uploads an image buffer to Cloudinary under the specified folder.
- * Target folder format: dgate-homes/properties/{propertyId}
+ * Target folder format: <environment>/properties/{propertyId}
  *
  * @param {Buffer} buffer - File binary buffer from multer memoryStorage
- * @param {string} folder - Target folder (e.g. 'dgate-homes/properties/12')
+ * @param {string} folder - Target folder (e.g. '<environment>/properties/12')
  * @returns {Promise<{ secure_url: string, public_id: string, width: number|null, height: number|null }>}
  */
 function uploadBufferToCloudinary(buffer, folder, publicId = null) {
@@ -76,20 +76,25 @@ function uploadBufferToCloudinary(buffer, folder, publicId = null) {
     );
   }
 
+  if (!publicId) throw new AppError('Reserved image identity required', 400);
+  assertMediaPublicId(config, publicId, 'image');
+  if (folder !== publicId.slice(0, publicId.lastIndexOf('/'))) {
+    throw new AppError('Image folder mismatch', 409);
+  }
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
       {
-        ...(publicId
-          ? {
-              public_id: publicId,
-              overwrite: false
-            }
-          : { folder }),
+        public_id: publicId,
+        asset_folder: folder,
+        overwrite: false,
         resource_type: 'image',
       },
       (error, result) => {
         if (error) {
           return reject(mapCloudinaryError(error, 'upload'));
+        }
+        if (result?.public_id !== publicId || result?.asset_folder !== folder) {
+          return reject(new AppError('Media storage returned an invalid asset identity or folder.', 502));
         }
         return resolve({
           secure_url: result.secure_url,
@@ -124,12 +129,14 @@ async function deleteFromCloudinary(publicId) {
   }
 
   try {
+    assertMediaPublicId(config, publicId, 'image');
     const res = await cloudinary.uploader.destroy(publicId, {
       resource_type: 'image',
       invalidate: true,
     });
     return res;
   } catch (error) {
+    if (error instanceof AppError) throw error;
     throw mapCloudinaryError(error, 'delete');
   }
 }
@@ -150,14 +157,16 @@ function createSignedVideoUploadParams(propertyId, reservedPublicId) {
     );
   }
 
-  const folder = `dgate-homes/properties/${propertyId}/videos`;
+  const folder = propertyMediaFolder(config, propertyId, 'video');
   const timestamp = Math.round(new Date().getTime() / 1000);
 
   // Parameters to sign
+  assertMediaPublicId(config, reservedPublicId, 'video', propertyId);
   validateVideoIdentity(reservedPublicId, folder);
 
   const paramsToSign = {
     public_id: reservedPublicId,
+    asset_folder: folder,
     overwrite: false,
     timestamp,
   };
@@ -173,6 +182,7 @@ function createSignedVideoUploadParams(propertyId, reservedPublicId) {
     apiKey: config.cloudinary.apiKey,
     cloudName: config.cloudinary.cloudName,
     publicId: reservedPublicId,
+    assetFolder: folder,
     overwrite: false,
     resourceType: 'video',
   };
@@ -188,6 +198,7 @@ function createSignedVideoUploadParams(propertyId, reservedPublicId) {
  */
 async function verifyCloudinaryVideoAsset(publicId, expectedFolder) {
   assertMediaEnvironment(config);
+  assertMediaPublicId(config, publicId, 'video');
   validateVideoIdentity(publicId, expectedFolder);
 
   if (!publicId) {
@@ -209,6 +220,7 @@ async function verifyCloudinaryVideoAsset(publicId, expectedFolder) {
     if (
       details.public_id !== publicId ||
       details.resource_type !== 'video' ||
+      details.asset_folder !== expectedFolder ||
       !details.public_id.startsWith(expectedFolder + '/')
     ) {
       throw new AppError('Uploaded video asset folder mismatch', 400);
@@ -240,6 +252,7 @@ function generateOptimizedVideoUrls(publicId) {
   if (!publicId) {
     return { videoUrl: '', thumbnailUrl: '' };
   }
+  assertMediaPublicId(config, publicId, 'video');
 
   // Universal H.264 video with AAC audio stream
   const videoUrl = cloudinary.url(publicId, {
@@ -281,12 +294,14 @@ async function deleteVideoFromCloudinary(publicId) {
   }
 
   try {
+    assertMediaPublicId(config, publicId, 'video');
     const res = await cloudinary.uploader.destroy(publicId, {
       resource_type: 'video',
       invalidate: true,
     });
     return res;
   } catch (error) {
+    if (error instanceof AppError) throw error;
     throw mapCloudinaryError(error, 'delete');
   }
 }

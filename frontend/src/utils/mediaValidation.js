@@ -63,6 +63,8 @@ export function requireSavedMedia(response, kind) {
 export function validateSignedVideo(file, params) {
   if (
     !params?.signature ||
+    !/^(development|production)\/properties\/[1-9][0-9]*\/videos$/.test(String(params.assetFolder || '')) ||
+    !String(params.publicId || '').startsWith(params.assetFolder + '/') ||
     !params?.apiKey ||
     !params?.timestamp ||
     !/^[A-Za-z0-9_-]+$/.test(String(params.cloudName || ''))

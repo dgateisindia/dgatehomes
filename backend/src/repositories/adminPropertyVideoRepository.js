@@ -1,3 +1,4 @@
+const { propertyMediaFolder, assertMediaPublicId } = require('../utils/mediaEnvironmentGuard');
 const { executeIdempotentMutation, createMutationIdentity } = require('../utils/adminMutationIdempotency');
 const { findCompletedMutation } = require('../utils/completedMutationLookup');
 const { getAuditRequestId } = require('../utils/requestAuditContext');
@@ -361,9 +362,9 @@ async function enqueueVideoDeletion(
   const publicId = video.cloudinary_public_id;
 
   const prefix =
-    'dgate-homes/properties/' +
-    propertyId +
-    '/videos/';
+    propertyMediaFolder(config, propertyId, 'video') + '/';
+
+  assertMediaPublicId(config, publicId, 'video', propertyId);
 
   let deliveryUrl;
 

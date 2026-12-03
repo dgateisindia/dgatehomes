@@ -1,3 +1,4 @@
+const { propertyMediaFolder } = require('../utils/mediaEnvironmentGuard');
 const { parseMediaId } = require('../utils/adminMediaMutation');
 const { createImageMutationIdentity } = require('../utils/imageMutationFingerprint');
 const { runMediaMutation } = require('../utils/adminMediaMutation');
@@ -73,7 +74,7 @@ async function uploadPropertyImagesInternal(rawPropertyId, files, rawBody = {}, 
     altTexts = [];
   }
 
-  const folder = `dgate-homes/properties/${propertyId}`;
+  const folder = propertyMediaFolder(config, propertyId);
   if (mutationIdentity) {
     const claim =
       await adminPropertyImageRepository.beginImageUploadMutation(

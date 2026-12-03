@@ -1,4 +1,9 @@
 const config = require('./env');
+const { assertMediaEnvironment } = require('../utils/mediaEnvironmentGuard');
+
+function mediaEnvironmentValid() {
+  try { return assertMediaEnvironment(config); } catch { return false; }
+}
 
 /**
  * Centralized, non-sensitive application settings for Dgate Homes.
@@ -44,9 +49,10 @@ function getSanitizedSettings() {
         : 'Not configured',
       storageProvider: 'Cloudinary',
       cloudinaryConfigured: Boolean(
-        config.cloudinary.cloudName && config.cloudinary.apiKey && config.cloudinary.apiSecret
+        mediaEnvironmentValid() && config.cloudinary.cloudName && config.cloudinary.apiKey && config.cloudinary.apiSecret
       ),
       cloudinaryCloudName: config.cloudinary.cloudName || 'Not configured',
+      cloudinaryRootFolder: config.cloudinary.rootFolder || 'Not configured',
       rateLimitWindowMinutes: Math.round(config.rateLimit.windowMs / 60000),
       rateLimitMaxRequests: config.rateLimit.max,
     },

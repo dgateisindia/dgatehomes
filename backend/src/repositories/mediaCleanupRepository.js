@@ -1,3 +1,4 @@
+const { assertMediaPublicId } = require('../utils/mediaEnvironmentGuard');
 const config = require('../config/env');
 const AppError = require('../utils/appError');
 
@@ -58,6 +59,8 @@ async function enqueueImageDeletion(
       409
     );
   }
+
+  assertMediaPublicId(config, publicId, 'image', propertyId);
 
   const [registryRows] = await connection.query(
     'SELECT id, status, property_id ' +
