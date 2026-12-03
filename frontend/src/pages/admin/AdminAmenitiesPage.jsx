@@ -1,3 +1,4 @@
+import useMasterDataValidation from '../../hooks/useMasterDataValidation';
 import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
 import MasterPagination, { validateMasterPage } from '../../components/admin/MasterPagination';
 import React, {useState, useEffect, useCallback, useMemo, useRef} from 'react';
@@ -51,6 +52,7 @@ export default function AdminAmenitiesPage() {
 
   // Modal State (Add / Edit)
   const [modalOpen, setModalOpen] = useState(false);
+  const masterValidation = useMasterDataValidation("amenity", modalOpen);
   const [editingItem, setEditingItem] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState(null);
@@ -635,12 +637,19 @@ export default function AdminAmenitiesPage() {
               </div>
             )}
 
-            <form onSubmit={handleFormSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <form
+              noValidate
+              onSubmit={event =>
+                masterValidation.submit(event, handleFormSubmit)
+              }
+              onBlur={masterValidation.onBlur}
+              onChangeCapture={masterValidation.onChangeCapture}
+              onInvalidCapture={masterValidation.onInvalidCapture} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }}>
+                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }} htmlFor={masterValidation.fieldId("name")}>
                   Amenity Name <span style={{ color: '#dc2626' }}>*</span>
                 </label>
-                <input
+                <input {...masterValidation.props("name")}
                   type="text"
                   required
                   placeholder="e.g. Temperature-Controlled Swimming Pool"
@@ -655,13 +664,14 @@ export default function AdminAmenitiesPage() {
                     outline: 'none',
                   }}
                 />
+                {masterValidation.error("name")}
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }}>
+                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }} htmlFor={masterValidation.fieldId("slug")}>
                   Slug (Optional - auto-generated if blank)
                 </label>
-                <input
+                <input {...masterValidation.props("slug")}
                   type="text"
                   placeholder="e.g. temperature-controlled-swimming-pool"
                   value={formData.slug}
@@ -675,14 +685,15 @@ export default function AdminAmenitiesPage() {
                     outline: 'none',
                   }}
                 />
+                {masterValidation.error("slug")}
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }} htmlFor={masterValidation.fieldId("category")}>
                     Category
                   </label>
-                  <input
+                  <input {...masterValidation.props("category")}
                     type="text"
                     list="category-options"
                     placeholder="e.g. Clubhouse & Sports"
@@ -697,6 +708,7 @@ export default function AdminAmenitiesPage() {
                       outline: 'none',
                     }}
                   />
+                {masterValidation.error("category")}
                   <datalist id="category-options">
                     {CATEGORY_SUGGESTIONS.map((cat) => (
                       <option key={cat} value={cat} />
@@ -705,10 +717,10 @@ export default function AdminAmenitiesPage() {
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }} htmlFor={masterValidation.fieldId("icon_key")}>
                     Icon Key
                   </label>
-                  <input
+                  <input {...masterValidation.props("icon_key")}
                     type="text"
                     placeholder="e.g. pool, gym, shield"
                     value={formData.icon_key}
@@ -722,15 +734,16 @@ export default function AdminAmenitiesPage() {
                       outline: 'none',
                     }}
                   />
+                {masterValidation.error("icon_key")}
                 </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', alignItems: 'center' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }} htmlFor={masterValidation.fieldId("sort_order")}>
                     Sort Order
                   </label>
-                  <input
+                  <input {...masterValidation.props("sort_order")}
                     type="number"
                     min="0"
                     value={formData.sort_order}
@@ -744,6 +757,7 @@ export default function AdminAmenitiesPage() {
                       outline: 'none',
                     }}
                   />
+                {masterValidation.error("sort_order")}
                 </div>
 
                 <div style={{ paddingTop: '1.25rem' }}>

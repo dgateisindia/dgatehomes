@@ -1,3 +1,16 @@
+import { usePropertyUnsavedChanges, UnsavedPropertyDialog } from '../../hooks/usePropertyUnsavedChanges.jsx';
+import '../../styles/propertyUnsavedChanges.css';
+import { configurationFieldName, isAdvancedPropertyField, validateAdvancedPropertyField } from '../../utils/advancedPropertyValidation';
+import { PROPERTY_FIELD_NAMES, validatePropertyField } from '../../utils/propertyFieldValidation';
+import '../../styles/propertyFieldValidation.css';
+import '../../styles/adminPropertyActions.css';
+import {
+  toDateInputValue,
+  BHK_OPTIONS,
+  createPropertyFormDefaults,
+  createPropertyMetaDefaults
+} from '../../utils/adminPropertyFormDefaults.js';
+
 import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
 import {
     normalizeMasterList,
@@ -54,18 +67,9 @@ import PrimaryButton from '../../components/common/PrimaryButton';
 import PropertyImageManager from '../../components/admin/PropertyImageManager';
 import PropertyVideoManager from '../../components/admin/PropertyVideoManager';
 
-function toDateInputValue(val) {
-  if (!val) return '';
-  try {
-    const d = new Date(val);
-    if (Number.isNaN(d.getTime())) return '';
-    return d.toISOString().slice(0, 10);
-  } catch {
-    return '';
-  }
-}
 
-const BHK_OPTIONS = ['1 RK', '1 BHK', '2 BHK', '2.5 BHK', '3 BHK', '3.5 BHK', '4 BHK', '5+ BHK'];
+
+
 
 export default function AdminPropertyFormPage() {
   const { id } = useParams();
@@ -80,42 +84,9 @@ export default function AdminPropertyFormPage() {
   const [availableTags, setAvailableTags] = useState([]);
   const [availableProjects, setAvailableProjects] = useState([]);
 
-  const [formData, setFormData] = useState({
-    title: '',
-    description: '',
-    price: '',
-    location: '',
-    address: '',
-    property_type_id: '',
-    listing_type: 'sale',
-    bedrooms: '',
-    bhk_configurations: [],
-    configurations: [],
-    bathrooms: '',
-    area: '',
-    area_unit: 'sqft',
-    units_available: '',
-    listing_date: '',
-    possession_date: '',
-    expires_at: '',
-    is_featured: false,
-    project_id: '',
-    project_unit_type_id: '',
-    amenity_ids: [],
-    tag_ids: [],
-  });
+  const [formData, setFormData] = useState(createPropertyFormDefaults);
 
-  const [propertyMeta, setPropertyMeta] = useState({
-    row_version: null,
-    status: 'draft',
-    slug: '',
-    published_at: null,
-    archived_at: null,
-    images: [],
-    property_type_segment: '',
-    property_type_name: '',
-    property_type_slug: '',
-  });
+  const [propertyMeta, setPropertyMeta] = useState(createPropertyMetaDefaults);
 
   const [initialLoading, setInitialLoading] = useState(true);
   const [dependencyError, setDependencyError] = useState(null);
@@ -124,6 +95,111 @@ export default function AdminPropertyFormPage() {
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [error, setError] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const {
+    isDirty,
+    blocker,
+    markLoaded,
+    markSaved,
+    allowSavedNavigation
+  } = usePropertyUnsavedChanges({
+    formData,
+    initialLoading,
+    dependencyError,
+    submitting
+  });
+
+
+  const getFieldError = (control) => {
+    if (!control || control.disabled) return '';
+
+    const customError = isAdvancedPropertyField(control.name)
+      ? validateAdvancedPropertyField(
+          control.name,
+          control.value,
+          name => control.form?.elements.namedItem(name)?.value
+        )
+      : validatePropertyField(control.name, control.value);
+
+    if (customError) return customError;
+
+    return control.validity?.valid === false
+      ? control.validationMessage || 'Please enter a valid value.'
+      : '';
+  };
+
+  const updateFieldError = (control) => {
+    if (
+      !PROPERTY_FIELD_NAMES.includes(control?.name) &&
+      !isAdvancedPropertyField(control?.name)
+    ) return;
+
+    const message = getFieldError(control);
+
+    setFieldErrors(previous => ({
+      ...previous,
+      [control.name]: message
+    }));
+  };
+
+  const fieldValidationProps = (name) => ({
+    id: 'property-field-' + name,
+    'aria-invalid': Boolean(fieldErrors[name]),
+    'aria-describedby': fieldErrors[name]
+      ? 'property-error-' + name
+      : undefined
+  });
+
+  const renderFieldError = (name) => fieldErrors[name] ? (
+    <div
+      id={'property-error-' + name}
+      className="property-field-error"
+      role="alert"
+    >
+      {fieldErrors[name]}
+    </div>
+  ) : null;
+
+  const handleFieldValidatedSubmit = (event) => {
+    event.preventDefault();
+
+    const errors = {};
+    let firstInvalid = null;
+    const currentForm = event.currentTarget;
+
+    for (const control of Array.from(currentForm.elements)) {
+      const name = control.name;
+
+      if (
+        !PROPERTY_FIELD_NAMES.includes(name) &&
+        !isAdvancedPropertyField(name)
+      ) continue;
+
+      if (!control || control.disabled) continue;
+
+      const message = getFieldError(control);
+
+      if (message) {
+        errors[name] = message;
+        firstInvalid ||= control;
+      }
+    }
+
+    setFieldErrors(errors);
+
+    if (firstInvalid) {
+      firstInvalid.focus();
+      firstInvalid.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center'
+      });
+      return;
+    }
+
+    return handleSubmit(event);
+  };
+
 
   // Load tags, projects, and (if edit mode) existing property record
   const loadFormDependencies = useCallback(async () => {
@@ -218,6 +294,12 @@ export default function AdminPropertyFormPage() {
       setAvailableTags(tagOptions);
       setAvailableProjects(projectsData);
 
+      if (!isEditMode) {
+        const defaults = createPropertyFormDefaults();
+        markLoaded(defaults);
+        setFormData(defaults);
+      }
+
       if (isEditMode && propertyBundle && propertyBundle.property) {
         const p = propertyBundle.property;
 
@@ -266,7 +348,7 @@ export default function AdminPropertyFormPage() {
                 sort_order: idx,
               }));
 
-        setFormData({
+        const loadedForm = {
           title: p.title || '',
           description: p.description || '',
           price: p.price != null ? String(Number(p.price)) : '',
@@ -289,7 +371,9 @@ export default function AdminPropertyFormPage() {
           project_unit_type_id: p.project_unit_type_id ? String(p.project_unit_type_id) : '',
           amenity_ids: (propertyBundle.amenities || []).map((a) => Number(a.id)),
           tag_ids: (propertyBundle.tags || []).map((t) => Number(t.id)),
-        });
+        };
+        markLoaded(loadedForm);
+        setFormData(loadedForm);
 
         setPropertyMeta({
           row_version: p.row_version,
@@ -310,7 +394,7 @@ export default function AdminPropertyFormPage() {
     } finally {
       setInitialLoading(false);
     }
-  }, [getToken, id, isEditMode]);
+  }, [getToken, id, isEditMode, markLoaded]);
 
   useEffect(() => {
     loadFormDependencies();
@@ -685,6 +769,7 @@ export default function AdminPropertyFormPage() {
 
       if (isEditMode) {
         const res = await updateAdminProperty(token, id, payload);
+        markSaved(formData);
         if (res.data?.property) {
           setPropertyMeta((prev) => ({
             ...prev,
@@ -693,10 +778,21 @@ export default function AdminPropertyFormPage() {
             slug: res.data.property.slug,
           }));
         }
-        setSuccessMessage('Property changes saved and activity logged.');
+        if (e.nativeEvent?.submitter?.value !== 'continue-editing') {
+          allowSavedNavigation();
+          navigate('/admin/properties', {
+            replace: true,
+            state: { propertySaved: true }
+          });
+          return;
+        }
+
+        setSuccessMessage('Property changes saved successfully.');
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else {
         const res = await createAdminProperty(token, payload);
+        markSaved(formData);
+        allowSavedNavigation();
         const createdId = res.data?.property?.id;
         if (createdId) {
           navigate(`/admin/properties/${createdId}/edit`, { replace: true });
@@ -802,6 +898,20 @@ export default function AdminPropertyFormPage() {
 
   return (
     <div style={{ padding: '1.75rem 2rem', maxWidth: '1080px', margin: '0 auto' }}>
+      <UnsavedPropertyDialog
+        blocker={blocker}
+        submitting={submitting}
+      />
+
+      {isDirty && (
+        <div
+          role="status"
+          className="property-unsaved-indicator"
+        >
+          Unsaved changes
+        </div>
+      )}
+
       {/* Top Action Header */}
       <div
         style={{
@@ -1011,7 +1121,29 @@ export default function AdminPropertyFormPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit}>
+      <form
+        onSubmit={handleFieldValidatedSubmit}
+        onInvalidCapture={event => updateFieldError(event.target)}
+        onBlur={event => updateFieldError(event.target)}
+        onChangeCapture={event => {
+          const control = event.target;
+          if (fieldErrors[control.name]) {
+            updateFieldError(control);
+          }
+
+          if (isAdvancedPropertyField(control.name)) {
+            for (const field of Array.from(event.currentTarget.elements)) {
+              if (
+                field !== control &&
+                fieldErrors[field.name] &&
+                isAdvancedPropertyField(field.name)
+              ) {
+                updateFieldError(field);
+              }
+            }
+          }
+        }}
+      >
         {/* 1. Basic Information */}
         <div style={sectionCardStyle}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', marginBottom: '1.25rem', paddingBottom: '0.75rem', borderBottom: '1px solid #f1f5f9' }}>
@@ -1023,11 +1155,12 @@ export default function AdminPropertyFormPage() {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.15rem' }}>
             <div style={{ gridColumn: '1 / -1' }}>
-              <label style={labelStyle}>
+              <label style={labelStyle} htmlFor="property-field-title">
                 Property Title <span style={{ color: '#dc2626' }}>*</span>
               </label>
               <input
                 type="text"
+                {...fieldValidationProps("title")}
                 name="title"
                 required
                 minLength={3}
@@ -1037,13 +1170,15 @@ export default function AdminPropertyFormPage() {
                 placeholder="e.g. Dgate Aurelia 4 BHK Luxury Villa in Whitefield"
                 style={inputStyle}
               />
+                {renderFieldError("title")}
             </div>
 
             <div>
-              <label style={labelStyle}>
+              <label style={labelStyle} htmlFor="property-field-property_type_id">
                 Property Type <span style={{ color: '#dc2626' }}>*</span>
               </label>
               <select
+                {...fieldValidationProps("property_type_id")}
                 name="property_type_id"
                 required
                 value={formData.property_type_id}
@@ -1058,13 +1193,15 @@ export default function AdminPropertyFormPage() {
                   </option>
                 ))}
               </select>
+                {renderFieldError("property_type_id")}
             </div>
 
             <div>
-              <label style={labelStyle}>
+              <label style={labelStyle} htmlFor="property-field-listing_type">
                 Listing Type <span style={{ color: '#dc2626' }}>*</span>
               </label>
               <select
+                {...fieldValidationProps("listing_type")}
                 name="listing_type"
                 required
                 value={formData.listing_type}
@@ -1074,14 +1211,16 @@ export default function AdminPropertyFormPage() {
                 <option value="sale">For Sale (Buy)</option>
                 <option value="rent">For Rent (Lease)</option>
               </select>
+                {renderFieldError("listing_type")}
             </div>
 
             <div>
-              <label style={labelStyle}>
+              <label style={labelStyle} htmlFor="property-field-location">
                 Location / Micro-market <span style={{ color: '#dc2626' }}>*</span>
               </label>
               <input
                 type="text"
+                {...fieldValidationProps("location")}
                 name="location"
                 required
                 maxLength={150}
@@ -1090,14 +1229,16 @@ export default function AdminPropertyFormPage() {
                 placeholder="e.g. Whitefield, Indiranagar, Hebbal"
                 style={inputStyle}
               />
+                {renderFieldError("location")}
             </div>
 
             <div>
-              <label style={labelStyle}>
+              <label style={labelStyle} htmlFor="property-field-address">
                 Full Street Address <span style={{ color: '#dc2626' }}>*</span>
               </label>
               <input
                 type="text"
+                {...fieldValidationProps("address")}
                 name="address"
                 required
                 maxLength={500}
@@ -1106,13 +1247,15 @@ export default function AdminPropertyFormPage() {
                 placeholder="e.g. Plot 42, ITPL Main Road, Whitefield, Bengaluru 560066"
                 style={inputStyle}
               />
+                {renderFieldError("address")}
             </div>
 
             <div style={{ gridColumn: '1 / -1' }}>
-              <label style={labelStyle}>
+              <label style={labelStyle} htmlFor="property-field-description">
                 Detailed Property Description <span style={{ color: '#dc2626' }}>*</span>
               </label>
               <textarea
+                {...fieldValidationProps("description")}
                 name="description"
                 required
                 minLength={10}
@@ -1122,6 +1265,7 @@ export default function AdminPropertyFormPage() {
                 placeholder="Describe architectural highlights, connectivity, specifications, and investment potential..."
                 style={{ ...inputStyle, resize: 'vertical', lineHeight: 1.5 }}
               />
+                {renderFieldError("description")}
             </div>
           </div>
         </div>
@@ -1137,7 +1281,7 @@ export default function AdminPropertyFormPage() {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.15rem', alignItems: 'center' }}>
             <div>
-              <label style={labelStyle}>
+              <label style={labelStyle} htmlFor="property-field-price">
                 Overall / Starting Price (in INR){' '}
                 {(!showBhkSelector || !formData.configurations || formData.configurations.length === 0) && (
                   <span style={{ color: '#dc2626' }}>*</span>
@@ -1145,6 +1289,7 @@ export default function AdminPropertyFormPage() {
               </label>
               <input
                 type="number"
+                {...fieldValidationProps("price")}
                 name="price"
                 required={!showBhkSelector || !formData.configurations || formData.configurations.length === 0}
                 min="1"
@@ -1159,6 +1304,7 @@ export default function AdminPropertyFormPage() {
                 }
                 style={inputStyle}
               />
+                {renderFieldError("price")}
               {showBhkSelector && formData.configurations && formData.configurations.length > 0 && derivedConfigSummary?.minPrice && (
                 <div style={{ fontSize: '0.74rem', color: '#059669', marginTop: '0.35rem', fontWeight: '600' }}>
                   Auto-derived from lowest unit configuration price: {formatPrice(derivedConfigSummary.minPrice)}
@@ -1499,25 +1645,26 @@ export default function AdminPropertyFormPage() {
                       }}
                     >
                       <div>
-                        <label style={labelStyle}>
+                        <label style={labelStyle} htmlFor={'property-field-' + configurationFieldName(bhk, 'bathrooms')}>
                           Bathrooms
                         </label>
-                        <input
+                        <input name={configurationFieldName(bhk, 'bathrooms')} {...fieldValidationProps(configurationFieldName(bhk, 'bathrooms'))}
                           type="number"
                           min="0"
                           max="50"
-                          value={config.bathrooms || ''}
+                          value={config.bathrooms ?? ''}
                           onChange={(e) => handleConfigChange(bhk, 'bathrooms', e.target.value)}
                           placeholder="e.g. 2"
                           style={inputStyle}
                         />
+                {renderFieldError(configurationFieldName(bhk, 'bathrooms'))}
                       </div>
 
                       <div>
-                        <label style={labelStyle}>
+                        <label style={labelStyle} htmlFor={'property-field-' + configurationFieldName(bhk, 'min_area')}>
                           Min Area <span style={{ color: '#dc2626' }}>*</span>
                         </label>
-                        <input
+                        <input name={configurationFieldName(bhk, 'min_area')} {...fieldValidationProps(configurationFieldName(bhk, 'min_area'))}
                           type="number"
                           min="1"
                           step="any"
@@ -1526,13 +1673,14 @@ export default function AdminPropertyFormPage() {
                           placeholder="e.g. 1000"
                           style={inputStyle}
                         />
+                {renderFieldError(configurationFieldName(bhk, 'min_area'))}
                       </div>
 
                       <div>
-                        <label style={labelStyle}>
+                        <label style={labelStyle} htmlFor={'property-field-' + configurationFieldName(bhk, 'max_area')}>
                           Max Area (Optional)
                         </label>
-                        <input
+                        <input name={configurationFieldName(bhk, 'max_area')} {...fieldValidationProps(configurationFieldName(bhk, 'max_area'))}
                           type="number"
                           min={config.min_area ? Number(config.min_area) : 1}
                           step="any"
@@ -1541,13 +1689,14 @@ export default function AdminPropertyFormPage() {
                           placeholder="e.g. 1250"
                           style={inputStyle}
                         />
+                {renderFieldError(configurationFieldName(bhk, 'max_area'))}
                       </div>
 
                       <div>
-                        <label style={labelStyle}>
+                        <label style={labelStyle} htmlFor={'property-field-' + configurationFieldName(bhk, 'area_unit')}>
                           Area Unit
                         </label>
-                        <select
+                        <select name={configurationFieldName(bhk, 'area_unit')} {...fieldValidationProps(configurationFieldName(bhk, 'area_unit'))}
                           value={config.area_unit || 'sqft'}
                           onChange={(e) => handleConfigChange(bhk, 'area_unit', e.target.value)}
                           style={inputStyle}
@@ -1557,13 +1706,14 @@ export default function AdminPropertyFormPage() {
                           <option value="acre">Acres</option>
                           <option value="gunta">Guntas</option>
                         </select>
+                {renderFieldError(configurationFieldName(bhk, 'area_unit'))}
                       </div>
 
                       <div>
-                        <label style={labelStyle}>
+                        <label style={labelStyle} htmlFor={'property-field-' + configurationFieldName(bhk, 'price')}>
                           Starting Price (₹) <span style={{ color: '#dc2626' }}>*</span>
                         </label>
-                        <input
+                        <input name={configurationFieldName(bhk, 'price')} {...fieldValidationProps(configurationFieldName(bhk, 'price'))}
                           type="number"
                           min="1"
                           step="any"
@@ -1572,13 +1722,14 @@ export default function AdminPropertyFormPage() {
                           placeholder="e.g. 7500000"
                           style={inputStyle}
                         />
+                {renderFieldError(configurationFieldName(bhk, 'price'))}
                       </div>
 
                       <div>
-                        <label style={labelStyle}>
+                        <label style={labelStyle} htmlFor={'property-field-' + configurationFieldName(bhk, 'max_price')}>
                           Max Price (Optional, ₹)
                         </label>
-                        <input
+                        <input name={configurationFieldName(bhk, 'max_price')} {...fieldValidationProps(configurationFieldName(bhk, 'max_price'))}
                           type="number"
                           min={config.price ? Number(config.price) : 1}
                           step="any"
@@ -1587,20 +1738,22 @@ export default function AdminPropertyFormPage() {
                           placeholder="e.g. 8500000"
                           style={inputStyle}
                         />
+                {renderFieldError(configurationFieldName(bhk, 'max_price'))}
                       </div>
 
                       <div>
-                        <label style={labelStyle}>
+                        <label style={labelStyle} htmlFor={'property-field-' + configurationFieldName(bhk, 'units_available')}>
                           Units Available
                         </label>
-                        <input
+                        <input name={configurationFieldName(bhk, 'units_available')} {...fieldValidationProps(configurationFieldName(bhk, 'units_available'))}
                           type="number"
                           min="0"
-                          value={config.units_available || ''}
+                          value={config.units_available ?? ''}
                           onChange={(e) => handleConfigChange(bhk, 'units_available', e.target.value)}
                           placeholder="e.g. 8"
                           style={inputStyle}
                         />
+                {renderFieldError(configurationFieldName(bhk, 'units_available'))}
                       </div>
                     </div>
                   </div>
@@ -1645,10 +1798,11 @@ export default function AdminPropertyFormPage() {
             /* Common Specification Inputs: displayed only for non-residential or when no BHK configurations are active */
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1.15rem' }}>
               <div>
-                <label style={labelStyle}>Bathrooms</label>
+                <label style={labelStyle} htmlFor="property-field-bathrooms">Bathrooms</label>
                 <input
                   type="number"
-                  name="bathrooms"
+                  {...fieldValidationProps("bathrooms")}
+                name="bathrooms"
                   min="0"
                   max="100"
                   value={formData.bathrooms}
@@ -1656,13 +1810,15 @@ export default function AdminPropertyFormPage() {
                   placeholder="e.g. 3"
                   style={inputStyle}
                 />
+                {renderFieldError("bathrooms")}
               </div>
 
               <div>
-                <label style={labelStyle}>Area</label>
+                <label style={labelStyle} htmlFor="property-field-area">Area</label>
                 <input
                   type="number"
-                  name="area"
+                  {...fieldValidationProps("area")}
+                name="area"
                   min="1"
                   step="any"
                   value={formData.area}
@@ -1670,11 +1826,12 @@ export default function AdminPropertyFormPage() {
                   placeholder="e.g. 2150"
                   style={inputStyle}
                 />
+                {renderFieldError("area")}
               </div>
 
               <div>
-                <label style={labelStyle}>Area Unit</label>
-                <select
+                <label style={labelStyle} htmlFor={'property-field-' + "area_unit"}>Area Unit</label>
+                <select {...fieldValidationProps("area_unit")}
                   name="area_unit"
                   value={formData.area_unit}
                   onChange={handleInputChange}
@@ -1685,19 +1842,22 @@ export default function AdminPropertyFormPage() {
                   <option value="acre">Acres</option>
                   <option value="gunta">Guntas</option>
                 </select>
+                {renderFieldError("area_unit")}
               </div>
 
               <div>
-                <label style={labelStyle}>Units Available</label>
+                <label style={labelStyle} htmlFor="property-field-units_available">Units Available</label>
                 <input
                   type="number"
-                  name="units_available"
+                  {...fieldValidationProps("units_available")}
+                name="units_available"
                   min="0"
                   value={formData.units_available}
                   onChange={handleInputChange}
                   placeholder="e.g. 5"
                   style={inputStyle}
                 />
+                {renderFieldError("units_available")}
               </div>
             </div>
           )}
@@ -1714,8 +1874,8 @@ export default function AdminPropertyFormPage() {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.15rem' }}>
             <div>
-              <label style={labelStyle}>Associated Project</label>
-              <select
+              <label style={labelStyle} htmlFor={'property-field-' + "project_id"}>Associated Project</label>
+              <select {...fieldValidationProps("project_id")}
                 name="project_id"
                 value={formData.project_id}
                 onChange={handleInputChange}
@@ -1738,11 +1898,12 @@ export default function AdminPropertyFormPage() {
                   </option>
                 ))}
               </select>
+                {renderFieldError("project_id")}
             </div>
 
             <div>
-              <label style={labelStyle}>Project Unit Type</label>
-              <select
+              <label style={labelStyle} htmlFor={'property-field-' + "project_unit_type_id"}>Project Unit Type</label>
+              <select {...fieldValidationProps("project_unit_type_id")}
                 name="project_unit_type_id"
                 value={formData.project_unit_type_id}
                 onChange={handleInputChange}
@@ -1777,6 +1938,7 @@ export default function AdminPropertyFormPage() {
                   </option>
                 ))}
               </select>
+                {renderFieldError("project_unit_type_id")}
             </div>
           </div>
         </div>
@@ -1937,36 +2099,39 @@ export default function AdminPropertyFormPage() {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.15rem', marginBottom: '1.25rem' }}>
             <div>
-              <label style={labelStyle}>Listing Date</label>
-              <input
+              <label style={labelStyle} htmlFor={'property-field-' + "listing_date"}>Listing Date</label>
+              <input {...fieldValidationProps("listing_date")}
                 type="date"
                 name="listing_date"
                 value={formData.listing_date}
                 onChange={handleInputChange}
                 style={inputStyle}
               />
+                {renderFieldError("listing_date")}
             </div>
 
             <div>
-              <label style={labelStyle}>Possession Date</label>
-              <input
+              <label style={labelStyle} htmlFor={'property-field-' + "possession_date"}>Possession Date</label>
+              <input {...fieldValidationProps("possession_date")}
                 type="date"
                 name="possession_date"
                 value={formData.possession_date}
                 onChange={handleInputChange}
                 style={inputStyle}
               />
+                {renderFieldError("possession_date")}
             </div>
 
             <div>
-              <label style={labelStyle}>Listing Expiry Date</label>
-              <input
+              <label style={labelStyle} htmlFor={'property-field-' + "expires_at"}>Listing Expiry Date</label>
+              <input {...fieldValidationProps("expires_at")}
                 type="date"
                 name="expires_at"
                 value={formData.expires_at}
                 onChange={handleInputChange}
                 style={inputStyle}
               />
+                {renderFieldError("expires_at")}
             </div>
           </div>
 
@@ -2049,50 +2214,38 @@ export default function AdminPropertyFormPage() {
         )}
 
         {/* Submit Footer Bar */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'flex-end',
-            alignItems: 'center',
-            gap: '0.85rem',
-            paddingTop: '0.5rem',
-            paddingBottom: '2.5rem',
-          }}
-        >
+        <div className="admin-property-actions">
           <Link
             to="/admin/properties"
-            style={{
-              padding: '0.68rem 1.25rem',
-              backgroundColor: '#ffffff',
-              border: '1px solid var(--color-border)',
-              borderRadius: '6px',
-              color: '#475569',
-              fontSize: '0.88rem',
-              fontWeight: '700',
-              textDecoration: 'none',
-            }}
+            className="admin-property-cancel"
           >
             Cancel
           </Link>
 
           <PrimaryButton
             type="submit"
+            icon={Save}
+            className="admin-property-save"
             disabled={submitting || statusUpdating}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.45rem',
-              padding: '0.7rem 1.65rem',
-              fontSize: '0.9rem',
-            }}
           >
-            <Save size={16} />
             {submitting
               ? 'Saving Property...'
               : isEditMode
-              ? 'Save Property Changes'
+              ? 'Save Changes'
               : 'Create Property (Draft)'}
           </PrimaryButton>
+
+          {isEditMode && (
+            <PrimaryButton
+              type="submit"
+              value="continue-editing"
+              variant="outline"
+              className="admin-property-continue"
+              disabled={submitting || statusUpdating}
+            >
+              Save &amp; Continue Editing
+            </PrimaryButton>
+          )}
         </div>
       </form>
     </div>

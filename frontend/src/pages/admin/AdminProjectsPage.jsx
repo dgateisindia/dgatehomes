@@ -1,3 +1,4 @@
+import useMasterDataValidation from '../../hooks/useMasterDataValidation';
 import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
 import MasterPagination, { validateMasterPage } from '../../components/admin/MasterPagination';
 import React, {useState, useEffect, useCallback, useRef} from 'react';
@@ -66,6 +67,7 @@ export default function AdminProjectsPage() {
 
   // Add / Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
+  const masterValidation = useMasterDataValidation("project", modalOpen);
   const [editingItem, setEditingItem] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState(null);
@@ -653,12 +655,19 @@ export default function AdminProjectsPage() {
               </div>
             )}
 
-            <form onSubmit={handleFormSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <form
+              noValidate
+              onSubmit={event =>
+                masterValidation.submit(event, handleFormSubmit)
+              }
+              onBlur={masterValidation.onBlur}
+              onChangeCapture={masterValidation.onChangeCapture}
+              onInvalidCapture={masterValidation.onInvalidCapture} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }}>
+                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }} htmlFor={masterValidation.fieldId("name")}>
                   Project Name <span style={{ color: '#dc2626' }}>*</span>
                 </label>
-                <input
+                <input {...masterValidation.props("name")}
                   type="text"
                   required
                   placeholder="e.g. Dgate Signature Meadows"
@@ -673,14 +682,15 @@ export default function AdminProjectsPage() {
                     outline: 'none',
                   }}
                 />
+                {masterValidation.error("name")}
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }} htmlFor={masterValidation.fieldId("location")}>
                     Micro-Market / Location <span style={{ color: '#dc2626' }}>*</span>
                   </label>
-                  <input
+                  <input {...masterValidation.props("location")}
                     type="text"
                     required
                     placeholder="e.g. Hebbal, Bengaluru"
@@ -695,13 +705,14 @@ export default function AdminProjectsPage() {
                       outline: 'none',
                     }}
                   />
+                {masterValidation.error("location")}
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }} htmlFor={masterValidation.fieldId("status")}>
                     Initial Status
                   </label>
-                  <select
+                  <select {...masterValidation.props("status")}
                     value={formData.status}
                     onChange={(e) => setFormData((prev) => ({ ...prev, status: e.target.value }))}
                     style={{
@@ -717,14 +728,15 @@ export default function AdminProjectsPage() {
                     <option value="published">Published</option>
                     <option value="archived">Archived</option>
                   </select>
+                {masterValidation.error("status")}
                 </div>
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }}>
+                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }} htmlFor={masterValidation.fieldId("address")}>
                   Street Address
                 </label>
-                <input
+                <input {...masterValidation.props("address")}
                   type="text"
                   placeholder="e.g. Plot 108, Outer Ring Road, Hebbal"
                   value={formData.address}
@@ -738,13 +750,14 @@ export default function AdminProjectsPage() {
                     outline: 'none',
                   }}
                 />
+                {masterValidation.error("address")}
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }}>
+                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }} htmlFor={masterValidation.fieldId("description")}>
                   Description
                 </label>
-                <textarea
+                <textarea {...masterValidation.props("description")}
                   rows={3}
                   placeholder="Describe master plan vision, architect, total land area, and luxury amenities..."
                   value={formData.description}
@@ -759,14 +772,15 @@ export default function AdminProjectsPage() {
                     resize: 'vertical',
                   }}
                 />
+                {masterValidation.error("description")}
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }} htmlFor={masterValidation.fieldId("launch_date")}>
                     Launch Date
                   </label>
-                  <input
+                  <input {...masterValidation.props("launch_date")}
                     type="date"
                     value={formData.launch_date}
                     onChange={(e) => setFormData((prev) => ({ ...prev, launch_date: e.target.value }))}
@@ -779,13 +793,14 @@ export default function AdminProjectsPage() {
                       outline: 'none',
                     }}
                   />
+                {masterValidation.error("launch_date")}
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }} htmlFor={masterValidation.fieldId("possession_date")}>
                     Possession Date
                   </label>
-                  <input
+                  <input {...masterValidation.props("possession_date")}
                     type="date"
                     value={formData.possession_date}
                     onChange={(e) => setFormData((prev) => ({ ...prev, possession_date: e.target.value }))}
@@ -798,6 +813,7 @@ export default function AdminProjectsPage() {
                       outline: 'none',
                     }}
                   />
+                {masterValidation.error("possession_date")}
                 </div>
               </div>
 

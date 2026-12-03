@@ -1,3 +1,8 @@
+// ENV-R04A: fail closed before cleanup access
+const cleanupConfig = require('../src/config/env');
+const { assertMediaEnvironment } = require('../src/utils/mediaEnvironmentGuard');
+assertMediaEnvironment(cleanupConfig);
+
 const { pool } = require('../src/config/db');
 
 const {

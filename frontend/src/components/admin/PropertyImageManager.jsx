@@ -1,3 +1,4 @@
+import { normalizePropertyImageFile } from '../../utils/propertyImageUploadFormat';
 import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
 import { validateMediaFile, requireSavedMedia } from '../../utils/mediaValidation';
 import React, { useState, useEffect, useRef } from 'react';
@@ -45,6 +46,8 @@ export default function PropertyImageManager({
   const { getToken } = useAuth();
   const guardAdminMutation = useAdminMutationGuard();
   const fileInputRef = useRef(null);
+  const selectingImagesRef = useRef(false);
+  const [validatingImages, setValidatingImages] = useState(false);
   const stagedFilesRef = useRef([]);
 
   // Saved images from DB
@@ -105,46 +108,75 @@ export default function PropertyImageManager({
   };
 
   // Validate and stage selected files
-  const handleSelectFiles = (fileList) => {
-    if (uploading || savingOrder || activeImageActionId !== null) return;
+  const handleSelectFiles = async (fileList) => {
+    if (uploading || selectingImagesRef.current) return;
+
+    const incoming = Array.from(fileList || []);
+    if (!incoming.length) return;
+
     setError(null);
     setSuccessMessage(null);
 
-    const incoming = Array.from(fileList || []);
-    if (incoming.length === 0) return;
-
-    if (stagedFiles.length + incoming.length > MAX_FILES_PER_UPLOAD) {
-      setError(`You can upload up to ${MAX_FILES_PER_UPLOAD} images at a time.`);
-      return;
-    }
-
-    try {
-      incoming.forEach(file => {
-        validateMediaFile(file, 'image', MAX_FILE_SIZE_BYTES);
-      });
-    } catch (err) {
-      setError(err.message);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-      return;
-    }
-
-    const validItems = [];
-
-    for (const file of incoming) {
-      validItems.push({
-        file,
-        id: `${file.name}-${file.size}-${Date.now()}-${Math.random()}`,
-        previewUrl: URL.createObjectURL(file),
-        caption: '',
-        alt_text: '',
-      });
-    }
-
-    setStagedFiles((prev) => [...prev, ...validItems]);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
+    }
+
+    if (stagedFiles.length + incoming.length > MAX_FILES_PER_UPLOAD) {
+      setError('Maximum 10 images per upload. Remove some files and retry.');
+      return;
+    }
+
+    selectingImagesRef.current = true;
+    setValidatingImages(true);
+
+    const validItems = [];
+    const errors = [];
+    const corrections = [];
+
+    try {
+      for (const originalFile of incoming) {
+        try {
+          const result = await normalizePropertyImageFile(originalFile);
+          const file = result.file;
+
+          if (result.corrected) {
+            corrections.push(result.originalName + ' ? ' + file.name);
+          }
+
+          validItems.push({
+            file,
+            id: file.name + '-' + file.size + '-' + Date.now() + '-' + Math.random(),
+            previewUrl: URL.createObjectURL(file),
+            caption: '',
+            alt_text: ''
+          });
+        } catch (err) {
+          errors.push(err.message || 'Unable to read ' + originalFile.name);
+        }
+      }
+
+      if (validItems.length) {
+        setStagedFiles(prev => [...prev, ...validItems]);
+      }
+
+      if (errors.length) {
+        setError(errors.join(' | '));
+      }
+
+      if (corrections.length) {
+        setSuccessMessage(
+          'Image format corrected automatically: ' +
+          corrections.join(', ') +
+          '. Ready to upload.'
+        );
+      } else if (validItems.length) {
+        setSuccessMessage(
+          validItems.length + ' image(s) validated. Click Upload to save.'
+        );
+      }
+    } finally {
+      selectingImagesRef.current = false;
+      setValidatingImages(false);
     }
   };
 
@@ -514,7 +546,7 @@ export default function PropertyImageManager({
             handleSelectFiles(e.dataTransfer.files);
           }
         }}
-        onClick={() => !uploading && fileInputRef.current?.click()}
+        onClick={() => !uploading && !validatingImages && fileInputRef.current?.click()}
         style={{
           border: isDraggingOverDropzone
             ? '2px dashed var(--color-brand-yellow)'
@@ -537,7 +569,7 @@ export default function PropertyImageManager({
           accept="image/jpeg,image/jpg,image/png,image/webp,image/avif"
           onChange={(e) => handleSelectFiles(e.target.files)}
           style={{ display: 'none' }}
-          disabled={uploading}
+          disabled={uploading || validatingImages}
         />
 
         <div
@@ -612,7 +644,7 @@ export default function PropertyImageManager({
             <div style={{ display: 'flex', gap: '0.6rem' }}>
               <button
                 type="button"
-                disabled={uploading}
+                disabled={uploading || validatingImages}
                 onClick={() => {
                   stagedFiles.forEach((item) => {
                     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
@@ -635,7 +667,7 @@ export default function PropertyImageManager({
 
               <button
                 type="button"
-                disabled={uploading}
+                disabled={uploading || validatingImages}
                 onClick={handleUploadStaged}
                 style={{
                   display: 'inline-flex',
@@ -705,7 +737,7 @@ export default function PropertyImageManager({
                   />
                   <button
                     type="button"
-                    disabled={uploading}
+                    disabled={uploading || validatingImages}
                     onClick={() => handleRemoveStagedFile(item.id)}
                     title="Remove from queue"
                     style={{
@@ -750,7 +782,7 @@ export default function PropertyImageManager({
                     onChange={(e) =>
                       handleStagedMetaChange(item.id, 'caption', e.target.value)
                     }
-                    disabled={uploading}
+                    disabled={uploading || validatingImages}
                     style={{
                       width: '100%',
                       padding: '0.38rem 0.55rem',
@@ -767,7 +799,7 @@ export default function PropertyImageManager({
                     onChange={(e) =>
                       handleStagedMetaChange(item.id, 'alt_text', e.target.value)
                     }
-                    disabled={uploading}
+                    disabled={uploading || validatingImages}
                     style={{
                       width: '100%',
                       padding: '0.38rem 0.55rem',

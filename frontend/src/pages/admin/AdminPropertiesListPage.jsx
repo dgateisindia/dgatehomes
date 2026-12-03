@@ -1,7 +1,7 @@
 import { requireCollection } from '../../utils/frontendReadContracts';
 import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
 import {
   Building,
@@ -57,7 +57,16 @@ export default function AdminPropertiesListPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [actionLoadingId, setActionLoadingId] = useState(null);
-  const [bannerMessage, setBannerMessage] = useState(null);
+  const location = useLocation();
+
+  const [bannerMessage, setBannerMessage] = useState(() =>
+    location.state?.propertySaved === true
+      ? {
+          type: 'success',
+          text: 'Property changes saved successfully.'
+        }
+      : null
+  );
 
   const fetchProperties = useCallback(async () => {
     setLoading(true);
@@ -226,6 +235,7 @@ export default function AdminPropertiesListPage() {
       {/* Status Action Banner */}
       {bannerMessage && (
         <div
+          role={bannerMessage.type === 'error' ? 'alert' : 'status'}
           style={{
             backgroundColor: bannerMessage.type === 'success' ? '#f0fdf4' : '#fef2f2',
             border: `1px solid ${bannerMessage.type === 'success' ? '#bbf7d0' : '#fecaca'}`,

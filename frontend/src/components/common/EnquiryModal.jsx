@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { getModalTabTarget } from '../../utils/modalKeyboardFocus';
 import { X } from 'lucide-react';
 import PropertyEnquiryForm from '../property/PropertyEnquiryForm';
 
@@ -11,6 +12,11 @@ import PropertyEnquiryForm from '../property/PropertyEnquiryForm';
 export default function EnquiryModal({ isOpen, onClose, property }) {
   const modalRef = useRef(null);
   const closeButtonRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   // Lock background body scroll when enquiry modal is open
   useEffect(() => {
@@ -23,31 +29,62 @@ export default function EnquiryModal({ isOpen, onClose, property }) {
     }
   }, [isOpen]);
 
-  // Handle Escape key to close modal & focus management
+  // Accessible modal keyboard and focus management
   useEffect(() => {
     if (!isOpen) return;
 
+    const dialog = modalRef.current;
+    if (!dialog) return;
+
+    const previousFocus = document.activeElement;
+
+    const getFocusableElements = () =>
+      Array.from(dialog.querySelectorAll(
+        'a[href], button, input, select, textarea, [tabindex]'
+      )).filter(element =>
+        !element.matches(':disabled') &&
+        element.tabIndex >= 0 &&
+        element.getClientRects().length > 0 &&
+        getComputedStyle(element).visibility === 'visible' &&
+        !element.closest('[inert]')
+      );
+
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        onClose();
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+
+      if (e.key !== 'Tab' || e.defaultPrevented) return;
+
+      const target = getModalTabTarget(
+        getFocusableElements(),
+        document.activeElement,
+        e.shiftKey,
+        dialog
+      );
+
+      if (target) {
+        e.preventDefault();
+        target.focus();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
 
-    const timer = setTimeout(() => {
-      if (closeButtonRef.current) {
-        closeButtonRef.current.focus();
-      } else if (modalRef.current) {
-        modalRef.current.focus();
-      }
-    }, 50);
+    (closeButtonRef.current || dialog).focus();
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      clearTimeout(timer);
+
+      if (previousFocus?.isConnected &&
+          typeof previousFocus.focus === 'function') {
+        previousFocus.focus({ preventScroll: true });
+      }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

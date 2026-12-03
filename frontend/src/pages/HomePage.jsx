@@ -81,6 +81,10 @@ export default function HomePage({ enquiryModalOpen, setEnquiryModalOpen }) {
           }
         }}
         onOpenEnquiry={(property) => {
+          if (!property?.slug && !property?.id) {
+            handleOpenEnquiry(null);
+            return;
+          }
           if (property?.slug || property?.id) {
             navigate(`/properties/${property.slug || property.id}`, {
               state: { property, openEnquiry: true },

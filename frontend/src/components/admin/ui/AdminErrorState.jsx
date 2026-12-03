@@ -30,7 +30,7 @@ export default function AdminErrorState({
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
         <AlertCircle size={17} style={{ color: '#dc2626', flexShrink: 0 }} />
-        <span style={{ fontWeight: '500' }}>{error}</span>
+        <span role="alert" style={{ fontWeight: '500' }}>{error}</span>
       </div>
 
       {onRetry && (

@@ -1,5 +1,7 @@
 const { pool } = require('../config/db');
 const config = require('../config/env');
+const { assertMediaEnvironment } = require('../utils/mediaEnvironmentGuard');
+// ENV-R04A: fail closed before cleanup access
 const { deleteFromCloudinary, deleteVideoFromCloudinary } = require('../config/cloudinary');
 
 function safePublicId(job) {
@@ -73,6 +75,8 @@ async function previewMutationRecovery() {
 
 async function previewCleanup() {
 
+  assertMediaEnvironment(config);
+
   const [jobs] = await pool.query(
     'SELECT resource_type, status, COUNT(*) AS total ' +
     'FROM media_cleanup_jobs ' +
@@ -128,6 +132,8 @@ async function updateJobStatus(
 }
 
 async function processOneImageCleanup() {
+
+  assertMediaEnvironment(config);
 
   const connection = await pool.getConnection();
 
@@ -286,7 +292,7 @@ async function processOneImageCleanup() {
 
       deleted =
         result &&
-        ['ok', 'not_found'].includes(result.result);
+        ['ok', 'not_found', 'not found'].includes(result.result);
 
       if (!deleted) {
         failureMessage = 'Unexpected media storage response';

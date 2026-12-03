@@ -1,0 +1,9 @@
+/* Shared admin form label styles */
+
+.admin-form-control-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}

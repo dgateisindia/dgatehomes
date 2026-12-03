@@ -364,6 +364,8 @@ export default function PropertyGallery({
                 key={item.id || idx}
                 type="button"
                 onClick={() => setActiveIndex(idx)}
+                aria-label={`View ${item.type === "video" ? "video" : "image"} ${idx + 1}`}
+                aria-pressed={isSelected}
                 style={{
                   position: 'relative',
                   width: '94px',

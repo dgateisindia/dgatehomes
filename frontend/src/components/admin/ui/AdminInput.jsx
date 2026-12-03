@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
+import '../../../styles/adminFormControls.css';
 
 /**
  * Standardized input component with optional label and leading icon.
@@ -13,22 +14,17 @@ export default function AdminInput({
   disabled = false,
   style = {},
   inputStyle = {},
+  id,
   ...props
 }) {
   const [focused, setFocused] = useState(false);
+  const generatedId = useId();
+  const controlId = id ?? generatedId;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', minWidth: 0, ...style }}>
       {label && (
-        <label
-          style={{
-            fontSize: '0.74rem',
-            fontWeight: '700',
-            color: '#475569',
-            textTransform: 'uppercase',
-            letterSpacing: '0.4px',
-          }}
-        >
+        <label htmlFor={controlId} className="admin-form-control-label">
           {label}
         </label>
       )}
@@ -58,6 +54,7 @@ export default function AdminInput({
         )}
 
         <input
+          id={controlId}
           type={type}
           value={value}
           onChange={onChange}

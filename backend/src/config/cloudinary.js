@@ -1,6 +1,7 @@
 const { mapCloudinaryError } = require('../utils/cloudinaryErrorMapper');
 const cloudinary = require('cloudinary').v2;
 const config = require('./env');
+const { assertMediaEnvironment } = require('../utils/mediaEnvironmentGuard');
 const AppError = require('../utils/appError');
 const { validateVideoIdentity } = require('../utils/videoAssetValidator');
 
@@ -65,6 +66,7 @@ function validateCloudinaryConfig() {
  * @returns {Promise<{ secure_url: string, public_id: string, width: number|null, height: number|null }>}
  */
 function uploadBufferToCloudinary(buffer, folder, publicId = null) {
+  assertMediaEnvironment(config);
   if (!isCloudinaryConfigured()) {
     return Promise.reject(
       new AppError(
@@ -109,6 +111,7 @@ function uploadBufferToCloudinary(buffer, folder, publicId = null) {
  * @returns {Promise<{ result: string }>}
  */
 async function deleteFromCloudinary(publicId) {
+  assertMediaEnvironment(config);
   if (!publicId) {
     return { result: 'not_found' };
   }
@@ -139,6 +142,7 @@ async function deleteFromCloudinary(publicId) {
  * @returns {{ signature: string, timestamp: number, apiKey: string, cloudName: string, folder: string, resourceType: string }}
  */
 function createSignedVideoUploadParams(propertyId, reservedPublicId) {
+  assertMediaEnvironment(config);
   if (!isCloudinaryConfigured()) {
     throw new AppError(
       'Media storage service (Cloudinary) is not configured on the server.',
@@ -183,6 +187,7 @@ function createSignedVideoUploadParams(propertyId, reservedPublicId) {
  * @returns {Promise<{ public_id: string, secure_url: string, duration: number, bytes: number, width: number, height: number, format: string }>}
  */
 async function verifyCloudinaryVideoAsset(publicId, expectedFolder) {
+  assertMediaEnvironment(config);
   validateVideoIdentity(publicId, expectedFolder);
 
   if (!publicId) {
@@ -263,6 +268,7 @@ function generateOptimizedVideoUrls(publicId) {
  * @returns {Promise<{ result: string }>}
  */
 async function deleteVideoFromCloudinary(publicId) {
+  assertMediaEnvironment(config);
   if (!publicId) {
     return { result: 'not_found' };
   }

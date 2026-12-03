@@ -25,3 +25,13 @@ yarn-debug.log*
 # OS files
 .DS_Store
 Thumbs.db
+
+# DgateHomes environment configuration
+/backend/.env
+/backend/.env.*
+/frontend/.env
+/frontend/.env.*
+
+# Safe environment templates
+!/backend/.env.example
+!/frontend/.env.example

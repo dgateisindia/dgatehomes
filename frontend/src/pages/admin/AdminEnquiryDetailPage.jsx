@@ -1,3 +1,5 @@
+import useMasterDataValidation from '../../hooks/useMasterDataValidation';
+import { validateMasterData } from '../../utils/masterDataValidation';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
@@ -85,6 +87,14 @@ export default function AdminEnquiryDetailPage() {
   const [assignForm, setAssignForm] = useState({ assigned_to_clerk_user_id: '', note: '' });
   const [followUpForm, setFollowUpForm] = useState({ next_follow_up_at: '', note: '' });
   const [noteContent, setNoteContent] = useState('');
+  const assignValidation = useMasterDataValidation('enquiryAssign', id);
+  const followUpValidation = useMasterDataValidation('enquiryFollowUp', id);
+  const noteValidation = useMasterDataValidation('enquiryNote', id);
+
+  const statusNoteError = validateMasterData(
+    'enquiryStatus', { note: statusForm.note }
+  ).note;
+
 
   // Submitting states
   const [submittingStatus, setSubmittingStatus] = useState(false);
@@ -144,6 +154,14 @@ export default function AdminEnquiryDetailPage() {
   // Handlers for workflow actions
   const handleUpdateStatus = async (targetStatus = null) => {
     const finalStatus = targetStatus || statusForm.status;
+
+    if (statusNoteError) {
+      document.getElementById(
+        'master-field-enquiry-status-note'
+      )?.focus();
+
+      return;
+    }
     if (!finalStatus) return;
 
     if (mutationLock.current || loading) return;
@@ -810,10 +828,16 @@ export default function AdminEnquiryDetailPage() {
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#475569', marginBottom: '0.3rem' }}>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#475569', marginBottom: '0.3rem' }} htmlFor="master-field-enquiry-status-note">
                   Transition Note (Optional)
                 </label>
                 <input
+                  id="master-field-enquiry-status-note"
+                  aria-invalid={Boolean(statusNoteError)}
+                  aria-describedby={statusNoteError
+                    ? 'master-field-enquiry-status-error'
+                    : undefined}
+
                   type="text"
                   placeholder="e.g. Spoke with client, requested brochure"
                   value={statusForm.note}
@@ -827,6 +851,16 @@ export default function AdminEnquiryDetailPage() {
                     outline: 'none',
                   }}
                 />
+                {statusNoteError && (
+                  <div
+                    id="master-field-enquiry-status-error"
+                    role="alert"
+                    className="property-field-error"
+                  >
+                    {statusNoteError}
+                  </div>
+                )}
+
               </div>
 
               <button
@@ -877,12 +911,12 @@ export default function AdminEnquiryDetailPage() {
               )}
             </div>
 
-            <form onSubmit={handleAssignAdmin} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <form noValidate onSubmit={event => assignValidation.submit(event, handleAssignAdmin)} onBlur={assignValidation.onBlur} onChangeCapture={assignValidation.onChangeCapture} onInvalidCapture={assignValidation.onInvalidCapture} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#475569', marginBottom: '0.3rem' }}>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#475569', marginBottom: '0.3rem' }} htmlFor={assignValidation.fieldId("assigned_to_clerk_user_id")}>
                   Assign To
                 </label>
-                <select
+                <select {...assignValidation.props("assigned_to_clerk_user_id")}
                   required
                   value={assignForm.assigned_to_clerk_user_id}
                   onChange={(e) => setAssignForm((prev) => ({ ...prev, assigned_to_clerk_user_id: e.target.value }))}
@@ -902,13 +936,14 @@ export default function AdminEnquiryDetailPage() {
                     </option>
                   ))}
                 </select>
+              {assignValidation.error("assigned_to_clerk_user_id")}
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#475569', marginBottom: '0.3rem' }}>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#475569', marginBottom: '0.3rem' }} htmlFor={assignValidation.fieldId("note")}>
                   Assignment Note (Optional)
                 </label>
-                <input
+                <input {...assignValidation.props("note")}
                   type="text"
                   placeholder="e.g. Lead assigned for premium luxury villa walkthrough"
                   value={assignForm.note}
@@ -922,6 +957,7 @@ export default function AdminEnquiryDetailPage() {
                     outline: 'none',
                   }}
                 />
+              {assignValidation.error("note")}
               </div>
 
               <button
@@ -977,12 +1013,12 @@ export default function AdminEnquiryDetailPage() {
               )}
             </div>
 
-            <form onSubmit={handleScheduleFollowUp} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <form noValidate onSubmit={event => followUpValidation.submit(event, handleScheduleFollowUp)} onBlur={followUpValidation.onBlur} onChangeCapture={followUpValidation.onChangeCapture} onInvalidCapture={followUpValidation.onInvalidCapture} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#475569', marginBottom: '0.3rem' }}>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#475569', marginBottom: '0.3rem' }} htmlFor={followUpValidation.fieldId("next_follow_up_at")}>
                   Next Follow-up Date &amp; Time
                 </label>
-                <input
+                <input {...followUpValidation.props("next_follow_up_at")}
                   type="datetime-local"
                   required
                   value={followUpForm.next_follow_up_at}
@@ -996,13 +1032,14 @@ export default function AdminEnquiryDetailPage() {
                     outline: 'none',
                   }}
                 />
+              {followUpValidation.error("next_follow_up_at")}
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#475569', marginBottom: '0.3rem' }}>
+                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: '#475569', marginBottom: '0.3rem' }} htmlFor={followUpValidation.fieldId("note")}>
                   Follow-up Agenda / Note (Optional)
                 </label>
-                <input
+                <input {...followUpValidation.props("note")}
                   type="text"
                   placeholder="e.g. Call to discuss payment schedule and loan eligibility"
                   value={followUpForm.note}
@@ -1016,6 +1053,7 @@ export default function AdminEnquiryDetailPage() {
                     outline: 'none',
                   }}
                 />
+              {followUpValidation.error("note")}
               </div>
 
               <button
@@ -1050,8 +1088,8 @@ export default function AdminEnquiryDetailPage() {
               Add Internal CRM Note
             </h3>
 
-            <form onSubmit={handleAddNote} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              <textarea
+            <form noValidate onSubmit={event => noteValidation.submit(event, handleAddNote)} onBlur={noteValidation.onBlur} onChangeCapture={noteValidation.onChangeCapture} onInvalidCapture={noteValidation.onInvalidCapture} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <textarea aria-label="Internal CRM note" {...noteValidation.props("content")}
                 required
                 rows={3}
                 placeholder="Write an internal note about client requirements, negotiations, or preferences..."
@@ -1067,6 +1105,7 @@ export default function AdminEnquiryDetailPage() {
                   resize: 'vertical',
                 }}
               />
+              {noteValidation.error("content")}
 
               <button
                 type="submit"

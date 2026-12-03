@@ -1,6 +1,6 @@
 import { AdminAuthProvider } from './context/AdminAuthProvider';
 import React, { useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, Routes, Route, Navigate } from 'react-router-dom';
 import { ClerkProvider } from '@clerk/clerk-react';
 import { CLERK_PUBLISHABLE_KEY, isClerkConfigured } from './config/clerk';
 import ScrollToTop from './components/common/ScrollToTop';
@@ -286,6 +286,29 @@ function AppRoutes() {
   );
 }
 
+
+function ApplicationRouteRoot() {
+  return (
+    <>
+      <ScrollToTop />
+      {isClerkConfigured ? (
+        <AdminAuthProvider>
+          <AppRoutes />
+        </AdminAuthProvider>
+      ) : (
+        <AppRoutes />
+      )}
+    </>
+  );
+}
+
+const applicationRouter = createBrowserRouter([
+  {
+    path: '/*',
+    element: <ApplicationRouteRoot />
+  }
+]);
+
 export default function App() {
   // Ensure www.dgatehomes.com canonicalizes to apex https://dgatehomes.com
   if (typeof window !== 'undefined' && window.location.hostname === 'www.dgatehomes.com') {
@@ -300,20 +323,12 @@ export default function App() {
         signUpUrl="/admin/login"
         afterSignOutUrl="/admin/login"
       >
-        <BrowserRouter>
-          <ScrollToTop />
-          <AdminAuthProvider>
-            <AppRoutes />
-          </AdminAuthProvider>
-        </BrowserRouter>
+        <RouterProvider router={applicationRouter} />
       </ClerkProvider>
     );
   }
 
   return (
-    <BrowserRouter>
-      <ScrollToTop />
-      <AppRoutes />
-    </BrowserRouter>
+    <RouterProvider router={applicationRouter} />
   );
 }

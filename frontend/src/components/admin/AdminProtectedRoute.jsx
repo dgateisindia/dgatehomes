@@ -1,69 +1,14 @@
+import AdminServiceUnavailable from './AdminServiceUnavailable';
 import React from 'react';
 import { Navigate, Link } from 'react-router-dom';
-import { ShieldAlert, LogOut, ArrowLeft, Loader2, Key } from 'lucide-react';
+import { ShieldAlert, LogOut, ArrowLeft, Loader2 } from 'lucide-react';
 import { useAdminAuth } from '../../hooks/useAdminAuth';
 import { isClerkConfigured } from '../../config/clerk';
 import PrimaryButton from '../common/PrimaryButton';
 import Container from '../common/Container';
 
 function ClerkNotConfiguredCard() {
-  return (
-    <div style={{ minHeight: '80vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem' }}>
-      <div
-        style={{
-          maxWidth: '520px',
-          width: '100%',
-          backgroundColor: 'var(--color-white)',
-          borderRadius: 'var(--radius-xl)',
-          border: '1px solid var(--color-border)',
-          padding: '2.5rem',
-          boxShadow: 'var(--shadow-md)',
-          textAlign: 'center',
-        }}
-      >
-        <div
-          style={{
-            width: '56px',
-            height: '56px',
-            borderRadius: '50%',
-            backgroundColor: '#fef8eb',
-            color: '#855302',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            margin: '0 auto 1.5rem',
-          }}
-        >
-          <Key size={28} />
-        </div>
-        <h2 style={{ fontSize: '1.4rem', fontWeight: '800', color: 'var(--color-black-heading)', marginBottom: '0.75rem' }}>
-          Clerk Configuration Required
-        </h2>
-        <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.92rem', lineHeight: '1.6', marginBottom: '1.5rem' }}>
-          To access the Dgate Homes Admin Portal, please configure your Clerk Publishable Key in{' '}
-          <code style={{ backgroundColor: '#f3f4f6', padding: '0.2rem 0.4rem', borderRadius: '4px', fontSize: '0.85rem' }}>frontend/.env</code>.
-        </p>
-        <div
-          style={{
-            backgroundColor: 'var(--color-brand-navy)',
-            color: 'var(--color-brand-accent)',
-            padding: '0.85rem 1rem',
-            borderRadius: 'var(--radius-md)',
-            fontSize: '0.82rem',
-            fontFamily: 'monospace',
-            textAlign: 'left',
-            marginBottom: '1.5rem',
-            wordBreak: 'break-all',
-          }}
-        >
-          VITE_CLERK_PUBLISHABLE_KEY=pk_test_...
-        </div>
-        <Link to="/">
-          <PrimaryButton style={{ width: '100%' }}>Back to Public Website</PrimaryButton>
-        </Link>
-      </div>
-    </div>
-  );
+  return <AdminServiceUnavailable />;
 }
 
 function AdminProtectedInner({ children }) {

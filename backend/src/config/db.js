@@ -15,6 +15,10 @@ if (!config.db.password) {
   throw new Error('A database application password is required.');
 }
 
+// ENV-R04B: validate before creating database pool
+const { assertDatabaseEnvironment } = require('../utils/databaseEnvironmentGuard');
+assertDatabaseEnvironment(config);
+
 const rawPool = mysql.createPool({
   host: config.db.host,
   port: config.db.port,

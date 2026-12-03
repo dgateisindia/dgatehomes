@@ -1,3 +1,4 @@
+import '../styles/adminLayout.css';
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { UserButton, useClerk } from '@clerk/clerk-react';
@@ -319,35 +320,7 @@ export default function AdminLayout({ children }) {
         </main>
       </div>
 
-      {/* Responsive Layout Styles */}
-      <style>{`
-        .admin-main-wrapper {
-          margin-left: 260px;
-        }
-        @media (max-width: 900px) {
-          .admin-sidebar {
-            transform: translateX(-100%) !important;
-          }
-          .admin-sidebar.mobile-open {
-            transform: translateX(0) !important;
-          }
-          .admin-main-wrapper {
-            margin-left: 0 !important;
-          }
-          .mobile-hamburger-btn {
-            display: block !important;
-          }
-          .mobile-close-btn {
-            display: block !important;
-          }
-          .admin-header-user-info {
-            display: none !important;
-          }
-          .logout-text {
-            display: none !important;
-          }
-        }
-      `}</style>
+
     </div>
   );
 }

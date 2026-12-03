@@ -1,3 +1,4 @@
+import useMasterDataValidation from '../../hooks/useMasterDataValidation';
 import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
 import MasterPagination, { validateMasterPage } from '../../components/admin/MasterPagination';
 import React, {useState, useEffect, useCallback, useRef} from 'react';
@@ -38,6 +39,7 @@ export default function AdminTagsPage() {
 
   // Modal State (Add / Edit)
   const [modalOpen, setModalOpen] = useState(false);
+  const masterValidation = useMasterDataValidation("tag", modalOpen);
   const [editingItem, setEditingItem] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState(null);
@@ -545,12 +547,19 @@ export default function AdminTagsPage() {
               </div>
             )}
 
-            <form onSubmit={handleFormSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <form
+              noValidate
+              onSubmit={event =>
+                masterValidation.submit(event, handleFormSubmit)
+              }
+              onBlur={masterValidation.onBlur}
+              onChangeCapture={masterValidation.onChangeCapture}
+              onInvalidCapture={masterValidation.onInvalidCapture} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }}>
+                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }} htmlFor={masterValidation.fieldId("name")}>
                   Tag Name <span style={{ color: '#dc2626' }}>*</span>
                 </label>
-                <input
+                <input {...masterValidation.props("name")}
                   type="text"
                   required
                   placeholder="e.g. Ready to Move, Lake View, Gated Community"
@@ -565,13 +574,14 @@ export default function AdminTagsPage() {
                     outline: 'none',
                   }}
                 />
+                {masterValidation.error("name")}
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }}>
+                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }} htmlFor={masterValidation.fieldId("slug")}>
                   Slug (Optional - auto-generated)
                 </label>
-                <input
+                <input {...masterValidation.props("slug")}
                   type="text"
                   placeholder="e.g. ready-to-move"
                   value={formData.slug}
@@ -585,14 +595,15 @@ export default function AdminTagsPage() {
                     outline: 'none',
                   }}
                 />
+                {masterValidation.error("slug")}
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', alignItems: 'center' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: '700', color: '#334155', marginBottom: '0.3rem' }} htmlFor={masterValidation.fieldId("sort_order")}>
                     Sort Order
                   </label>
-                  <input
+                  <input {...masterValidation.props("sort_order")}
                     type="number"
                     min="0"
                     value={formData.sort_order}
@@ -606,6 +617,7 @@ export default function AdminTagsPage() {
                       outline: 'none',
                     }}
                   />
+                {masterValidation.error("sort_order")}
                 </div>
 
                 <div style={{ paddingTop: '1.25rem' }}>

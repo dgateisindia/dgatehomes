@@ -161,3 +161,18 @@ h1, h2, h3, h4, h5, h6 {
 .admin-table tbody tr.selected {
   background-color: var(--color-brand-beige) !important;
 }
+
+
+/* Shared keyboard focus visibility */
+:where(
+  a[href],
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [tabindex]:not([tabindex="-1"])
+):focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 3px;
+}

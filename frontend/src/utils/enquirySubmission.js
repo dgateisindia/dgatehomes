@@ -46,7 +46,7 @@ export function validateEnquiryFields(form = {}) {
   if (
     email &&
     (
-      email.length > 254 ||
+      [...email].length > 254 ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
     )
   ) {
@@ -55,6 +55,17 @@ export function validateEnquiryFields(form = {}) {
 
   if ([...message].length > 2000) {
     errors.message = 'Message must not exceed 2000 characters.';
+  }
+
+const unsupportedCharacters =
+    /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+
+  for (const [field, value] of Object.entries({
+    name, phone, email, message
+  })) {
+    if (unsupportedCharacters.test(value)) {
+      errors[field] = 'Remove unsupported characters from this field.';
+    }
   }
 
   return errors;

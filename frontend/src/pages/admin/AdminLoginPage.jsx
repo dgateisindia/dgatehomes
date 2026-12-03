@@ -1,100 +1,15 @@
+import AdminServiceUnavailable from '../../components/admin/AdminServiceUnavailable';
 import AdminAccountChooser from '../../components/admin/AdminAccountChooser';
 import React from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { SignIn, useAuth } from '@clerk/clerk-react';
-import { ArrowLeft, ShieldCheck, Key, Lock } from 'lucide-react';
+import { ArrowLeft, ShieldCheck, Lock } from 'lucide-react';
 import { isClerkConfigured } from '../../config/clerk';
 import PrimaryButton from '../../components/common/PrimaryButton';
 import DgateLogo from '../../components/common/DgateLogo';
 
 function ClerkNotConfiguredLoginCard() {
-  return (
-    <div
-      style={{
-        minHeight: '100vh',
-        backgroundColor: 'var(--color-brand-walnut)',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: '2rem 1.5rem',
-        position: 'relative',
-      }}
-    >
-      <div style={{ position: 'absolute', top: '1.75rem', left: '1.75rem' }}>
-        <Link
-          to="/"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '0.45rem',
-            color: '#e5ded6',
-            fontSize: '0.88rem',
-            fontWeight: '600',
-            textDecoration: 'none',
-          }}
-        >
-          <ArrowLeft size={16} /> Back to Dgate Homes
-        </Link>
-      </div>
-
-      <div
-        style={{
-          maxWidth: '460px',
-          width: '100%',
-          backgroundColor: 'var(--color-brand-walnut-hover)',
-          borderRadius: 'var(--radius-xl)',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          padding: '2.5rem',
-          textAlign: 'center',
-          color: '#f9fafb',
-        }}
-      >
-        <div
-          style={{
-            width: '50px',
-            height: '50px',
-            borderRadius: '50%',
-            backgroundColor: 'rgba(249, 179, 24, 0.2)',
-            color: 'var(--color-brand-yellow)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            margin: '0 auto 1.25rem',
-          }}
-        >
-          <Key size={24} />
-        </div>
-
-        <h3 style={{ fontSize: '1.25rem', fontWeight: '800', marginBottom: '0.75rem' }}>
-          Clerk Key Required
-        </h3>
-
-        <p style={{ color: '#e5ded6', fontSize: '0.88rem', lineHeight: '1.6', marginBottom: '1.25rem' }}>
-          Please set your Clerk Publishable Key in <code style={{ color: 'var(--color-brand-yellow)' }}>frontend/.env</code> to activate the Clerk sign-in interface:
-        </p>
-
-        <pre
-          style={{
-            backgroundColor: 'var(--color-brand-navy-active)',
-            color: '#F9B318',
-            padding: '0.85rem',
-            borderRadius: '6px',
-            fontSize: '0.82rem',
-            textAlign: 'left',
-            overflowX: 'auto',
-            marginBottom: '1.5rem',
-          }}
-        >
-          VITE_CLERK_PUBLISHABLE_KEY=pk_test_...
-        </pre>
-
-        <Link to="/">
-          <PrimaryButton variant="accent" style={{ width: '100%' }}>Back to Website</PrimaryButton>
-        </Link>
-      </div>
-    </div>
-  );
+  return <AdminServiceUnavailable />;
 }
 
 function AdminLoginInner() {

@@ -1,3 +1,4 @@
+import useMasterDataValidation from '../../hooks/useMasterDataValidation';
 import "../../styles/adminProjectDetail.css";
 import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -77,6 +78,9 @@ export default function AdminProjectDetailPage() {
 
   // Edit Project Modal
   const [editProjectModalOpen, setEditProjectModalOpen] = useState(false);
+  const projectValidation = useMasterDataValidation(
+    'project', editProjectModalOpen
+  );
   const [projectSubmitting, setProjectSubmitting] = useState(false);
   const [projectFormError, setProjectFormError] = useState(null);
   const [projectForm, setProjectForm] = useState({
@@ -91,6 +95,9 @@ export default function AdminProjectDetailPage() {
 
   // Add / Edit Unit Type Modal
   const [unitTypeModalOpen, setUnitTypeModalOpen] = useState(false);
+  const unitValidation = useMasterDataValidation(
+    'unitType', unitTypeModalOpen
+  );
   const [editingUnitType, setEditingUnitType] = useState(null);
   const [unitTypeSubmitting, setUnitTypeSubmitting] = useState(false);
   const [unitTypeFormError, setUnitTypeFormError] = useState(null);
@@ -631,7 +638,7 @@ export default function AdminProjectDetailPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveProject} className="p-6 space-y-4">
+            <form noValidate onSubmit={event => projectValidation.submit(event, handleSaveProject)} onBlur={projectValidation.onBlur} onChangeCapture={projectValidation.onChangeCapture} onInvalidCapture={projectValidation.onInvalidCapture} className="p-6 space-y-4">
               {projectFormError && (
                 <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
                   {projectFormError}
@@ -639,10 +646,10 @@ export default function AdminProjectDetailPage() {
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={projectValidation.fieldId("name")}>
                   Project Name <span className="text-red-500">*</span>
                 </label>
-                <input
+                <input {...projectValidation.props("name")}
                   type="text"
                   required
                   value={projectForm.name}
@@ -650,14 +657,15 @@ export default function AdminProjectDetailPage() {
                   placeholder="e.g. Prestige Lakefront"
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                 />
+              {projectValidation.error("name")}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                  <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={projectValidation.fieldId("location")}>
                     Location <span className="text-red-500">*</span>
                   </label>
-                  <input
+                  <input {...projectValidation.props("location")}
                     type="text"
                     required
                     value={projectForm.location}
@@ -665,12 +673,13 @@ export default function AdminProjectDetailPage() {
                     placeholder="e.g. Whitefield, Bengaluru"
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
+              {projectValidation.error("location")}
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                  <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={projectValidation.fieldId("status")}>
                     Status
                   </label>
-                  <select
+                  <select {...projectValidation.props("status")}
                     value={projectForm.status}
                     onChange={(e) => setProjectForm({ ...projectForm, status: e.target.value })}
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
@@ -679,50 +688,55 @@ export default function AdminProjectDetailPage() {
                     <option value="published">Published</option>
                     <option value="archived">Archived</option>
                   </select>
+              {projectValidation.error("status")}
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Address</label>
-                <input
+                <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={projectValidation.fieldId("address")}>Address</label>
+                <input {...projectValidation.props("address")}
                   type="text"
                   value={projectForm.address}
                   onChange={(e) => setProjectForm({ ...projectForm, address: e.target.value })}
                   placeholder="e.g. Survey No. 42, Varthur Main Road"
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                 />
+              {projectValidation.error("address")}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Launch Date</label>
-                  <input
+                  <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={projectValidation.fieldId("launch_date")}>Launch Date</label>
+                  <input {...projectValidation.props("launch_date")}
                     type="date"
                     value={projectForm.launch_date}
                     onChange={(e) => setProjectForm({ ...projectForm, launch_date: e.target.value })}
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
+              {projectValidation.error("launch_date")}
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Possession Date</label>
-                  <input
+                  <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={projectValidation.fieldId("possession_date")}>Possession Date</label>
+                  <input {...projectValidation.props("possession_date")}
                     type="date"
                     value={projectForm.possession_date}
                     onChange={(e) => setProjectForm({ ...projectForm, possession_date: e.target.value })}
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
+              {projectValidation.error("possession_date")}
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Description</label>
-                <textarea
+                <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={projectValidation.fieldId("description")}>Description</label>
+                <textarea {...projectValidation.props("description")}
                   rows={3}
                   value={projectForm.description}
                   onChange={(e) => setProjectForm({ ...projectForm, description: e.target.value })}
                   placeholder="Comprehensive description of the residential / commercial development..."
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                 />
+              {projectValidation.error("description")}
               </div>
 
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
@@ -765,7 +779,7 @@ export default function AdminProjectDetailPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveUnitType} className="p-6 space-y-4">
+            <form noValidate onSubmit={event => unitValidation.submit(event, handleSaveUnitType)} onBlur={unitValidation.onBlur} onChangeCapture={unitValidation.onChangeCapture} onInvalidCapture={unitValidation.onInvalidCapture} className="p-6 space-y-4">
               {unitTypeFormError && (
                 <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
                   {unitTypeFormError}
@@ -773,10 +787,10 @@ export default function AdminProjectDetailPage() {
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={unitValidation.fieldId("name")}>
                   Unit Configuration Name <span className="text-red-500">*</span>
                 </label>
-                <input
+                <input {...unitValidation.props("name")}
                   type="text"
                   required
                   value={unitTypeForm.name}
@@ -784,37 +798,40 @@ export default function AdminProjectDetailPage() {
                   placeholder="e.g. 3 BHK Grand Luxury, 2 BHK Classic"
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                 />
+              {unitValidation.error("name")}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Bedrooms (BHK)</label>
-                  <input
+                  <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={unitValidation.fieldId("bedrooms")}>Bedrooms (BHK)</label>
+                  <input {...unitValidation.props("bedrooms")}
                     type="number"
                     min="0"
                     value={unitTypeForm.bedrooms}
                     onChange={(e) => setUnitTypeForm({ ...unitTypeForm, bedrooms: e.target.value })}
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
+              {unitValidation.error("bedrooms")}
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Bathrooms</label>
-                  <input
+                  <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={unitValidation.fieldId("bathrooms")}>Bathrooms</label>
+                  <input {...unitValidation.props("bathrooms")}
                     type="number"
                     min="0"
                     value={unitTypeForm.bathrooms}
                     onChange={(e) => setUnitTypeForm({ ...unitTypeForm, bathrooms: e.target.value })}
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
+              {unitValidation.error("bathrooms")}
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div className="col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                  <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={unitValidation.fieldId("area")}>
                     Area <span className="text-red-500">*</span>
                   </label>
-                  <input
+                  <input {...unitValidation.props("area")}
                     type="number"
                     step="0.01"
                     min="1"
@@ -824,10 +841,11 @@ export default function AdminProjectDetailPage() {
                     placeholder="e.g. 1650"
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
+              {unitValidation.error("area")}
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Unit</label>
-                  <select
+                  <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={unitValidation.fieldId("area_unit")}>Unit</label>
+                  <select {...unitValidation.props("area_unit")}
                     value={unitTypeForm.area_unit}
                     onChange={(e) => setUnitTypeForm({ ...unitTypeForm, area_unit: e.target.value })}
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
@@ -837,12 +855,13 @@ export default function AdminProjectDetailPage() {
                     <option value="acre">Acres</option>
                     <option value="gunta">Guntas</option>
                   </select>
+              {unitValidation.error("area_unit")}
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Base Price (₹ INR)</label>
-                <input
+                <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={unitValidation.fieldId("base_price")}>Base Price (₹ INR)</label>
+                <input {...unitValidation.props("base_price")}
                   type="number"
                   step="0.01"
                   min="0"
@@ -851,12 +870,13 @@ export default function AdminProjectDetailPage() {
                   placeholder="e.g. 12500000 (₹ 1.25 Cr)"
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                 />
+              {unitValidation.error("base_price")}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Total Units Planned</label>
-                  <input
+                  <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={unitValidation.fieldId("units_total")}>Total Units Planned</label>
+                  <input {...unitValidation.props("units_total")}
                     type="number"
                     min="0"
                     value={unitTypeForm.units_total}
@@ -864,10 +884,11 @@ export default function AdminProjectDetailPage() {
                     placeholder="e.g. 40"
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
+              {unitValidation.error("units_total")}
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Available Units</label>
-                  <input
+                  <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={unitValidation.fieldId("units_available")}>Available Units</label>
+                  <input {...unitValidation.props("units_available")}
                     type="number"
                     min="0"
                     value={unitTypeForm.units_available}
@@ -875,17 +896,19 @@ export default function AdminProjectDetailPage() {
                     placeholder="e.g. 12"
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
+              {unitValidation.error("units_available")}
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Expected Possession Date</label>
-                <input
+                <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor={unitValidation.fieldId("possession_date")}>Expected Possession Date</label>
+                <input {...unitValidation.props("possession_date")}
                   type="date"
                   value={unitTypeForm.possession_date}
                   onChange={(e) => setUnitTypeForm({ ...unitTypeForm, possession_date: e.target.value })}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                 />
+              {unitValidation.error("possession_date")}
               </div>
 
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
