@@ -1,3 +1,4 @@
+import { requireCollection } from '../../utils/frontendReadContracts';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@clerk/clerk-react';
@@ -145,7 +146,7 @@ export default function AdminEnquiriesListPage() {
       };
 
       const res = await getAdminEnquiries(token, params);
-      setEnquiries(res.data || []);
+      setEnquiries(requireCollection(res, 'Enquiries'));
       if (res.pagination) {
         setPagination(res.pagination);
       }

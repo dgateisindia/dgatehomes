@@ -1,3 +1,4 @@
+import { requireCollection } from '../../utils/frontendReadContracts';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@clerk/clerk-react';
 import {
@@ -117,7 +118,7 @@ export default function AdminAuditLogsPage() {
           limit: 25,
         });
 
-        setLogs(res.data || []);
+        setLogs(requireCollection(res, 'Audit logs'));
         if (res.pagination) {
           setPagination(res.pagination);
         }

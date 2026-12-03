@@ -1,3 +1,4 @@
+import { requireCollection } from '../../utils/frontendReadContracts';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@clerk/clerk-react';
 import {
@@ -124,7 +125,7 @@ export default function AdminSecurityEventsPage() {
           limit: 25,
         });
 
-        setEvents(res.data || []);
+        setEvents(requireCollection(res, 'Security events'));
         if (res.pagination) {
           setPagination(res.pagination);
         }

@@ -132,26 +132,10 @@ export default function AdminPropertyFormPage() {
     setError(null);
 
     try {
-      const isDevPreview =
-        import.meta.env.DEV &&
-        typeof window !== 'undefined' &&
-        window.location.search.includes('dev_preview=true');
-
-      let token = null;
-      try {
-        token = await getToken();
-      } catch (e) {
-        // Ignored in dev preview
-      }
-
-      if (!token && !isDevPreview) {
-        throw new Error('Authentication token is required.');
-      }
+      const token = await getToken();
 
       if (!token) {
-        throw new Error(
-          'Authenticated master data is required. Sign in and retry.'
-        );
+        throw new Error('Authentication token is required.');
       }
 
       const [masterAmenityResponse, masterTypeResponse] =
@@ -162,76 +146,9 @@ export default function AdminPropertyFormPage() {
 
       const [tagsData, projectsData, propertyBundle] = await Promise.all([
         getMasterTags(token),
-        token ? getAdminProjects(token) : Promise.resolve([]),
-        isEditMode && token
+        getAdminProjects(token),
+        isEditMode
           ? getAdminPropertyById(token, id)
-          : isEditMode && isDevPreview
-          ? Promise.resolve({
-              property: {
-                id: Number(id) || 78,
-                title: 'IRA By the Banks',
-                description: '3 BHK and 4 BHK luxury residential villa in Attibele',
-                price: '14500000',
-                location: 'Attibele',
-                address: 'Attibele, Bangalore',
-                property_type: 'Villa',
-                property_type_id: 2,
-                property_type_name: 'Villa',
-                property_type_segment: 'residential',
-                listing_type: 'sale',
-                bedrooms: 3,
-                bhk_configurations: ['3 BHK', '4 BHK'],
-                bathrooms: 3,
-                area: '2100',
-                area_unit: 'sqft',
-                units_available: 10,
-                status: 'published',
-              },
-              configurations: [
-                {
-                  id: 1,
-                  property_id: Number(id) || 78,
-                  bhk_type: '3 BHK',
-                  bathrooms: 3,
-                  min_area: 2100,
-                  max_area: 2400,
-                  area_unit: 'sqft',
-                  price: 14500000,
-                  max_price: 16000000,
-                  units_available: 4,
-                  sort_order: 0,
-                },
-                {
-                  id: 2,
-                  property_id: Number(id) || 78,
-                  bhk_type: '4 BHK',
-                  bathrooms: 4,
-                  min_area: 2600,
-                  max_area: 3100,
-                  area_unit: 'sqft',
-                  price: 18000000,
-                  max_price: 21000000,
-                  units_available: 6,
-                  sort_order: 1,
-                },
-              ],
-              bhkConfigurations: ['3 BHK', '4 BHK'],
-              videos: [
-                {
-                  id: 1,
-                  property_id: Number(id) || 78,
-                  video_url: 'https://res.cloudinary.com/demo/video/upload/v1687345678/dgate-homes/properties/78/videos/ira_walkthrough.mp4',
-                  public_id: 'dgate-homes/properties/78/videos/ira_walkthrough',
-                  thumbnail_url: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=800&auto=format&fit=crop&q=80',
-                  title: 'Luxury Residence Walkthrough & Aerial View',
-                  file_size_bytes: 19400000,
-                  duration_seconds: 54,
-                  format: 'mp4',
-                  display_order: 0,
-                  created_at: new Date().toISOString(),
-                },
-              ],
-            })
           : Promise.resolve(null),
       ]);
 

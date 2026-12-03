@@ -29,6 +29,12 @@ export function resolveApiBaseUrl(explicit, hostname = '') {
     '[::1]'
   ].includes(url.hostname);
 
+  if (productionHost && loopback) {
+    throw new Error(
+      'Production website cannot use a localhost API.'
+    );
+  }
+
   if (
     url.username ||
     url.password ||

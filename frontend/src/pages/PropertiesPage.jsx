@@ -722,52 +722,52 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
                 </span>
 
                 {ENABLE_RENT_LISTINGS && listingTypeParam && (
-                  <span className="filter-chip" onClick={() => updateFilters({ listing_type: undefined })}>
+                  <button type="button" className="filter-chip" onClick={() => updateFilters({ listing_type: undefined })}>
                     Listing: {listingTypeParam === 'sale' ? 'Sale' : 'Rent'} <X size={12} />
-                  </span>
+                  </button>
                 )}
 
                 {locationParam && (
-                  <span className="filter-chip" onClick={() => updateFilters({ location: undefined })}>
+                  <button type="button" className="filter-chip" onClick={() => updateFilters({ location: undefined })}>
                     Location: {locationParam} <X size={12} />
-                  </span>
+                  </button>
                 )}
 
                 {propertyTypeIdParam && (
-                  <span className="filter-chip" onClick={() => updateFilters({ property_type_id: undefined })}>
+                  <button type="button" className="filter-chip" onClick={() => updateFilters({ property_type_id: undefined })}>
                     Type: {propertyTypes.find((p) => String(p.id) === propertyTypeIdParam)?.name || 'Custom'} <X size={12} />
-                  </span>
+                  </button>
                 )}
 
                 {bedroomsParam && (
-                  <span className="filter-chip" onClick={() => updateFilters({ bedrooms: undefined })}>
+                  <button type="button" className="filter-chip" onClick={() => updateFilters({ bedrooms: undefined })}>
                     {bedroomsParam.toLowerCase().endsWith('bhk') ||
                     bedroomsParam.toLowerCase().endsWith('rk')
                       ? bedroomsParam
                       : `${bedroomsParam} BHK`}{' '}
                     <X size={12} />
-                  </span>
+                  </button>
                 )}
 
                 {bathroomsParam && (
-                  <span className="filter-chip" onClick={() => updateFilters({ bathrooms: undefined })}>
+                  <button type="button" className="filter-chip" onClick={() => updateFilters({ bathrooms: undefined })}>
                     {bathroomsParam} Baths <X size={12} />
-                  </span>
+                  </button>
                 )}
 
                 {(minPriceParam || maxPriceParam) && (
-                  <span
+                  <button type="button"
                     className="filter-chip"
                     onClick={() => updateFilters({ min_price: undefined, max_price: undefined })}
                   >
                     Budget: ₹{minPriceParam || '0'} - ₹{maxPriceParam || 'Any'} <X size={12} />
-                  </span>
+                  </button>
                 )}
 
                 {featuredParam && (
-                  <span className="filter-chip" onClick={() => updateFilters({ featured: undefined })}>
+                  <button type="button" className="filter-chip" onClick={() => updateFilters({ featured: undefined })}>
                     Featured Only <X size={12} />
-                  </span>
+                  </button>
                 )}
 
                 <button
@@ -1184,6 +1184,10 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
           border-radius: var(--radius-full);
           cursor: pointer;
           transition: background-color 0.15s;
+        }
+        .filter-chip:focus-visible {
+          outline: 2px solid var(--color-brand-sage-text);
+          outline-offset: 3px;
         }
         .filter-chip:hover {
           background-color: #e2edd9;

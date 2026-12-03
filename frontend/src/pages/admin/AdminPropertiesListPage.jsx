@@ -1,3 +1,4 @@
+import { requireCollection } from '../../utils/frontendReadContracts';
 import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -69,7 +70,7 @@ export default function AdminPropertiesListPage() {
       }
 
       const res = await getAdminProperties(token, filters);
-      setProperties(res.data || []);
+      setProperties(requireCollection(res, 'Properties'));
       setPagination(
         res.pagination || {
           page: filters.page,
