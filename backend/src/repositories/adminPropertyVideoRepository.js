@@ -359,7 +359,7 @@ async function enqueueVideoDeletion(
 
   const cloudName = config.cloudinary.cloudName;
 
-  const publicId = video.cloudinary_public_id;
+  const publicId = Buffer.isBuffer(video.cloudinary_public_id) ? video.cloudinary_public_id.toString('utf8') : video.cloudinary_public_id;
 
   const prefix =
     propertyMediaFolder(config, propertyId, 'video') + '/';

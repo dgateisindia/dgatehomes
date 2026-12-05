@@ -64,13 +64,13 @@ const config = {
     apiSecret: process.env.CLOUDINARY_API_SECRET || '',
   },
   media: {
-    maxImageSizeBytes: parseInt(process.env.MAX_IMAGE_SIZE_BYTES, 10) || 10 * 1024 * 1024, // 10 MB
-    maxImagesPerProperty: parseInt(process.env.MAX_IMAGES_PER_PROPERTY, 10) || 20,           // 20 images max
+    maxImageSizeBytes: 5 * 1024 * 1024, // 5 MB
+    maxImagesPerProperty: 20,           // 20 images max
     allowedImageTypes: (process.env.ALLOWED_IMAGE_TYPES || 'image/jpeg,image/png,image/webp,image/avif')
       .split(',')
       .map((s) => s.trim().toLowerCase()),
-    maxVideoSizeBytes: parseInt(process.env.MAX_VIDEO_SIZE_BYTES, 10) || 50 * 1024 * 1024, // 50 MB
-    maxVideosPerProperty: parseInt(process.env.MAX_VIDEOS_PER_PROPERTY, 10) || 3,           // 3 videos max
+    maxVideoSizeBytes: 50 * 1024 * 1024, // 50 MB
+    maxVideosPerProperty: 3,           // 3 videos max
     allowedVideoTypes: (process.env.ALLOWED_VIDEO_TYPES || 'video/mp4,video/quicktime,video/webm')
       .split(',')
       .map((s) => s.trim().toLowerCase()),

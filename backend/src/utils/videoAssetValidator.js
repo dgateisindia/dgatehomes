@@ -89,7 +89,7 @@ function validateVideoMetadata(
     asset.bytes > maxBytes
   ) {
     throw new AppError(
-      'Invalid or oversized video file',
+      'Video file must be non-empty and at most ' + (maxBytes / 1048576) + ' MB.',
       400
     );
   }
@@ -98,10 +98,10 @@ function validateVideoMetadata(
     typeof asset.duration !== 'number' ||
     !Number.isFinite(asset.duration) ||
     asset.duration < 0.01 ||
-    asset.duration > 999999.99
+    asset.duration > 120
   ) {
     throw new AppError(
-      'Invalid video duration',
+      'Video duration must be between 0.01 and 120 seconds (2 minutes).',
       400
     );
   }

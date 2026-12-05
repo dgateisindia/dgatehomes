@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { getPropertyCardSummary } from '../../utils/propertyCardSummary';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -7,90 +7,63 @@ import {
   Bed,
   Bath,
   Maximize2,
+  ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   RefreshCw,
   Building2,
   AlertCircle,
 } from 'lucide-react';
-import { gsap } from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useFeaturedProperties } from '../../hooks/useFeaturedProperties';
 import { formatPrice, formatArea, formatBhk } from '../../utils/formatters';
 import PrimaryButton from '../common/PrimaryButton';
 import { getPropertyCoverImage, handlePropertyImageError } from '../../utils/propertyImages';
 
-gsap.registerPlugin(ScrollTrigger);
-
 export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnquiry }) {
   const navigate = useNavigate();
   const { properties, loading, error, refetch } = useFeaturedProperties(8);
 
-  const sectionRef = useRef(null);
   const trackRef = useRef(null);
-  const headerRef = useRef(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
 
   useEffect(() => {
-    if (loading || error || properties.length === 0) return;
-
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const isMobile = typeof window !== 'undefined' && window.innerWidth < 820;
-
-    // Do not pin on mobile or reduced motion for 60fps native feel
-    if (prefersReducedMotion || isMobile) {
+    const track = trackRef.current;
+    if (!track || loading || error) {
+      setEdges(previous => previous.left || previous.right ? { left: false, right: false } : previous);
       return;
     }
-
-    const ctx = gsap.context(() => {
-      const track = trackRef.current;
-      const section = sectionRef.current;
-
-      if (!track || !section) return;
-
-      const getScrollAmount = () => {
-        const trackWidth = track.scrollWidth;
-        return -(trackWidth - window.innerWidth + 120);
-      };
-
-      // 1. Pinned Horizontal Scrub Animation
-      const scrubTween = gsap.to(track, {
-        x: getScrollAmount,
-        ease: 'none',
-        scrollTrigger: {
-          trigger: section,
-          pin: true,
-          start: 'top top',
-          end: () => `+=${Math.max(window.innerHeight * 1.5, track.scrollWidth - window.innerWidth + 400)}`,
-          scrub: 1.1,
-          invalidateOnRefresh: true,
-          anticipatePin: 1,
-        },
-      });
-
-      // 2. Parallax inside each card's visual image on scrub
-      const cardImages = track.querySelectorAll('.property-parallax-img');
-      cardImages.forEach((img) => {
-        gsap.fromTo(
-          img,
-          { xPercent: 6 },
-          {
-            xPercent: -8,
-            ease: 'none',
-            scrollTrigger: {
-              trigger: section,
-              start: 'top top',
-              end: () => `+=${Math.max(window.innerHeight * 1.5, track.scrollWidth - window.innerWidth + 400)}`,
-              scrub: 1.1,
-            },
-          }
-        );
-      });
-    }, sectionRef);
-
-    return () => ctx.revert();
+    const update = () => {
+      const max = Math.max(0, track.scrollWidth - track.clientWidth);
+      const left = track.scrollLeft > 2;
+      const right = track.scrollLeft < max - 2;
+      setEdges(previous => previous.left === left && previous.right === right ? previous : { left, right });
+    };
+    track.scrollLeft = 0;
+    update();
+    track.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    observer?.observe(track);
+    return () => {
+      track.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      observer?.disconnect();
+    };
   }, [loading, error, properties]);
+
+  const move = direction => {
+    const track = trackRef.current;
+    const card = track?.firstElementChild;
+    if (!track || !card) return;
+    const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+    const step = card.getBoundingClientRect().width + gap;
+    const max = Math.max(0, track.scrollWidth - track.clientWidth);
+    const target = Math.max(0, Math.min(max, track.scrollLeft + direction * step));
+    track.scrollTo({
+      left: target,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+    });
+  };
 
   const handleCardClick = (property) => {
     if (onSelectProperty) {
@@ -104,7 +77,6 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
 
   return (
     <section
-      ref={sectionRef}
       id="featured-properties"
       className="featured-properties-cinematic"
       style={{
@@ -119,7 +91,7 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
       <div
         className="pinned-inner-container"
         style={{
-          minHeight: '100vh',
+          minHeight: 'auto',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'center',
@@ -129,7 +101,6 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
       >
         {/* Section Header */}
         <div
-          ref={headerRef}
           style={{
             padding: '0 4vw',
             marginBottom: '2.5rem',
@@ -187,39 +158,29 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
             </p>
           </div>
 
-          {/* Right Action / Scroll Cue */}
-          <div
-            className="horizontal-scroll-hint"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '1rem',
-              color: 'var(--color-text-muted)',
-              fontSize: '0.82rem',
-              fontWeight: '600',
-            }}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span>Drag / Scroll horizontally</span>
-              <ArrowRight size={16} style={{ color: 'var(--color-brand-yellow)' }} />
-            </span>
-            <button
-              onClick={refetch}
-              disabled={loading}
-              title="Refresh listings"
-              style={{
-                background: 'rgba(255, 255, 255, 0.08)',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
-                color: '#FFFFFF',
-                padding: '0.45rem',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-              }}
-            >
-              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-            </button>
+          {/* Portfolio navigation */}
+          <div className="portfolio-scroll-controls" style={{ display: 'flex', gap: '0.5rem' }}>
+            {[
+              { direction: -1, label: 'Previous properties', enabled: edges.left, Icon: ArrowLeft },
+              { direction: 1, label: 'Next properties', enabled: edges.right, Icon: ArrowRight }
+            ].map(({ direction, label, enabled, Icon }) => (
+              <button
+                key={direction}
+                type="button"
+                aria-label={label}
+                aria-controls="featured-properties-track"
+                disabled={!enabled}
+                onClick={() => move(direction)}
+                style={{
+                  width: '44px', height: '44px', borderRadius: '9px', border: 'none',
+                  background: 'var(--color-brand-navy)', color: 'var(--color-brand-yellow)',
+                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                  opacity: enabled ? 1 : 0.4, cursor: enabled ? 'pointer' : 'not-allowed'
+                }}
+              >
+                <Icon size={22} aria-hidden="true" />
+              </button>
+            ))}
           </div>
         </div>
 
@@ -303,12 +264,14 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
         {!loading && !error && properties.length > 0 && (
           <div
             ref={trackRef}
+            id="featured-properties-track"
             className="horizontal-properties-track"
             style={{
               display: 'flex',
               gap: '2.25rem',
               padding: '0 4vw',
-              willChange: 'transform',
+              overflowX: 'hidden',
+              paddingBottom: '1.5rem',
             }}
           >
             {properties.map((prop, index) => {
@@ -579,18 +542,11 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
             padding: 3rem 0 !important;
           }
           .horizontal-properties-track {
-            overflow-x: auto !important;
-            scroll-snap-type: x mandatory;
-            -webkit-overflow-scrolling: touch;
             padding-bottom: 1.5rem !important;
           }
           .cinematic-property-card {
-            scroll-snap-align: start;
             width: 85vw !important;
             height: 480px !important;
-          }
-          .horizontal-scroll-hint {
-            display: none !important;
           }
         }
       `}</style>

@@ -268,7 +268,7 @@ function snapshotImageFormData(formData) {
       // Preserve existing local image batch limits.
       if (
         fileCount > 10 ||
-        value.size > 10 * 1024 * 1024 ||
+        value.size > 5 * 1024 * 1024 ||
         totalBytes > 100 * 1024 * 1024
       ) {
         throw new Error('Image upload exceeds the allowed batch size.');

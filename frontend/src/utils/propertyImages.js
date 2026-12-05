@@ -23,12 +23,21 @@ export const NEUTRAL_PROPERTY_PLACEHOLDER =
  * @param {Object} property - Property object from API
  * @returns {string} - Verified HTTPS image URL or neutral placeholder
  */
+// Only transform unsigned, versioned URLs from our Cloudinary account.
+export function optimizedPropertyImage(url, width = 1280) {
+  if (typeof url !== 'string') return url;
+  return url.replace(
+    /^(https:\/\/res\.cloudinary\.com\/dgatehomes\/image\/upload\/)(v[0-9]+\/[^?#]+)$/,
+    '$1f_auto,q_auto,c_limit,w_' + width + '/$2'
+  );
+}
+
 export function getPropertyCoverImage(property) {
   if (!property) return NEUTRAL_PROPERTY_PLACEHOLDER;
 
   // 1. Explicit cover image URL attached by repository
   if (property.cover_image_url && typeof property.cover_image_url === 'string' && property.cover_image_url.trim() !== '') {
-    return property.cover_image_url.trim();
+    return optimizedPropertyImage(property.cover_image_url.trim());
   }
 
   // 2. Scan child images array for cover image
@@ -37,7 +46,7 @@ export function getPropertyCoverImage(property) {
       (img) => Boolean(img.is_cover) && img.image_url && typeof img.image_url === 'string'
     );
     if (coverItem && coverItem.image_url.trim() !== '') {
-      return coverItem.image_url.trim();
+      return optimizedPropertyImage(coverItem.image_url.trim());
     }
 
     // 3. First available uploaded property image
@@ -45,13 +54,13 @@ export function getPropertyCoverImage(property) {
       (img) => img.image_url && typeof img.image_url === 'string' && img.image_url.trim() !== ''
     );
     if (firstValid && firstValid.image_url.trim() !== '') {
-      return firstValid.image_url.trim();
+      return optimizedPropertyImage(firstValid.image_url.trim());
     }
   }
 
   // 4. Fallback to property.image_url if set directly
   if (property.image_url && typeof property.image_url === 'string' && property.image_url.trim() !== '') {
-    return property.image_url.trim();
+    return optimizedPropertyImage(property.image_url.trim());
   }
 
   // 5. Neutral branded placeholder

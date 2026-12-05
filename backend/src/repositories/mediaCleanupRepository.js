@@ -47,7 +47,7 @@ async function enqueueImageDeletion(
   const cloudName = resolveImageCloud(image);
 
   const publicId =
-    image.cloudinary_public_id;
+    Buffer.isBuffer(image.cloudinary_public_id) ? image.cloudinary_public_id.toString('utf8') : image.cloudinary_public_id;
 
   if (
     typeof publicId !== 'string' ||

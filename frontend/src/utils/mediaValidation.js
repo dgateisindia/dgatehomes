@@ -41,7 +41,7 @@ export function validateMediaFile(file, kind, limit) {
   }
 
   if (file.size > limit) {
-    throw new Error('File exceeds upload size limit: ' + name);
+    throw new Error(name + ': ' + (file.size / 1048576).toFixed(2) + ' MB exceeds the ' + (limit / 1048576) + ' MB limit.');
   }
 
   return true;
@@ -84,4 +84,26 @@ export function validateSignedVideo(file, params) {
       throw new Error('Video format not allowed by server.');
     }
   }
+}
+
+export function inspectVideoFile(file) {
+  return new Promise((resolve, reject) => {
+    const video = document.createElement('video');
+    const url = URL.createObjectURL(file);
+    const timer = setTimeout(() => finish(null), 10000);
+    function finish(metadata) {
+      clearTimeout(timer);
+      video.onloadedmetadata = video.onerror = null;
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(url);
+      resolve(metadata);
+    }
+    video.preload = 'metadata';
+    video.onloadedmetadata = () => finish({
+      duration: video.duration, width: video.videoWidth, height: video.videoHeight
+    });
+    video.onerror = () => finish(null); // MOV/codecs may be unreadable locally; server validates.
+    video.src = url;
+  });
 }

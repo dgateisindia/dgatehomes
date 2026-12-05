@@ -1,7 +1,7 @@
 import { useAdminMutationGuard } from '../../hooks/useAdminMutationGuard.js';
 import { createVideoRetryScope, createVideoUploadRetry } from '../../utils/videoUploadRetry.js';
 import { captureMutationSession } from '../../utils/adminSessionRecovery.js';
-import { validateMediaFile, requireSavedMedia, validateSignedVideo } from '../../utils/mediaValidation';
+import { validateMediaFile, requireSavedMedia, validateSignedVideo, inspectVideoFile } from '../../utils/mediaValidation';
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@clerk/clerk-react';
 import {
@@ -19,7 +19,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Loader2,
-  RefreshCw,
 } from 'lucide-react';
 import {
   getSignedVideoUploadParams,
@@ -236,57 +235,6 @@ export default function PropertyVideoManager({
     });
   };
 
-  const handleRetryPendingVideoAttachment = guardAdminMutation(async () => {
-    if (
-      uploadLockRef.current ||
-      isUploading ||
-      reordering ||
-      savingTitle ||
-      deletingId !== null
-    ) {
-      return;
-    }
-
-    uploadLockRef.current = true;
-
-    setIsUploading(true);
-    setCurrentUploadingFile('Retrying database attachment...');
-    setUploadProgress(100);
-    setError(null);
-    setSuccessMessage(null);
-
-    try {
-      const token = await getToken();
-      const retry = await createRetryLifecycle(token);
-
-      const updatedVideos = await retry.retryAttachment();
-
-      if (mountedRef.current) {
-        syncVideos(
-          updatedVideos,
-          'Pending video attachment recovered successfully.'
-        );
-      }
-
-    } catch (error) {
-      if (mountedRef.current) {
-        setError(
-          error.message ||
-          'Pending attachment could not be recovered.'
-        );
-      }
-
-    } finally {
-      uploadLockRef.current = false;
-
-      if (mountedRef.current) {
-        setIsUploading(false);
-        setUploadProgress(0);
-        setCurrentUploadingFile(null);
-      }
-    }
-  });
-
   // Process incoming files from file picker or drag-drop
   const handleSelectFiles = guardAdminMutation(async (fileList) => {
     if (uploadLockRef.current || isUploading || reordering || savingTitle || deletingId !== null) return;
@@ -326,20 +274,32 @@ export default function PropertyVideoManager({
       const retry = await createRetryLifecycle(token);
 
       if (retry.hasPending()) {
-        throw new Error(
-          'An earlier video attachment is pending. Use Retry Pending Video Attachment first.'
-        );
+        setCurrentUploadingFile('Recovering previous upload...');
+        currentVideos = await retry.retryAttachment();
+        syncVideos(currentVideos);
+        setSuccessMessage('Previous video recovered. Select your next video if needed.');
+        return; // Do not upload a possibly duplicate selection.
       }
 
       for (let i = 0; i < incoming.length; i++) {
         const file = incoming[i];
         setCurrentUploadingFile(file.name);
         setUploadProgress(0);
+        const metadata = await inspectVideoFile(file);
+        if (metadata && Number.isFinite(metadata.duration) && metadata.duration > 120) {
+          throw new Error(file.name + ': ' + metadata.duration.toFixed(1) + ' seconds exceeds the 120-second limit.');
+        }
 
-        currentVideos = await retry.start(
-          file,
-          percent => setUploadProgress(percent)
-        );
+        try {
+          currentVideos = await retry.start(
+            file,
+            percent => setUploadProgress(percent)
+          );
+        } catch (uploadError) {
+          if (!retry.hasPending()) throw uploadError;
+          setCurrentUploadingFile('Checking interrupted upload...');
+          currentVideos = await retry.retryAttachment();
+        }
 
         completedUploads += 1;
         syncVideos(currentVideos);
@@ -351,7 +311,7 @@ export default function PropertyVideoManager({
 
       const detail =
         (err.message || 'Failed to upload video.') +
-        ' If an earlier upload is pending, retry its attachment before uploading again.';
+        ' Select a video again to recover any interrupted attachment.';
 
       setError(
         completedUploads > 0
@@ -497,7 +457,7 @@ export default function PropertyVideoManager({
           <p style={{ color: '#64748b', fontSize: '0.86rem', margin: 0, lineHeight: 1.5 }}>
             Upload high-definition property walkthroughs and drone tours. Maximum{' '}
             <strong>{MAX_VIDEOS_PER_PROPERTY} videos</strong>, up to{' '}
-            <strong>50 MB each</strong> (MP4, MOV, WebM).
+            <strong>50 MB each</strong>, up to 120 seconds (MP4, MOV, WebM).
           </p>
         </div>
 
@@ -567,45 +527,6 @@ export default function PropertyVideoManager({
           >
             <X size={16} />
           </button>
-        </div>
-      )}
-
-      {!isUploading && (
-        <div style={{ marginBottom: '1rem' }}>
-          <button
-            type="button"
-            disabled={
-              reordering ||
-              savingTitle ||
-              deletingId !== null
-            }
-            onClick={handleRetryPendingVideoAttachment}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              padding: '0.65rem 0.9rem',
-              border: '1px solid #cbd5e1',
-              borderRadius: '8px',
-              background: '#f8fafc',
-              color: '#334155',
-              fontSize: '0.82rem',
-              fontWeight: 600,
-              cursor: 'pointer'
-            }}
-          >
-            <RefreshCw size={15} />
-            Retry Pending Video Attachment
-          </button>
-
-          <p style={{
-            color: '#64748b',
-            fontSize: '0.78rem',
-            marginTop: '0.4rem'
-          }}>
-            Recover an interrupted video attachment without uploading
-            the video again.
-          </p>
         </div>
       )}
 
@@ -679,7 +600,7 @@ export default function PropertyVideoManager({
           </div>
 
           <p style={{ color: '#64748b', fontSize: '0.82rem', margin: 0 }}>
-            MP4, MOV, or WebM format • Up to 50 MB per video • Authenticated signed upload
+            MP4, MOV, WebM • Max 50 MB / 120 sec • Recommended 5–25 MB, 15–60 sec, 1080p H.264, 24–30 fps
           </p>
         </div>
       )}
@@ -727,7 +648,7 @@ export default function PropertyVideoManager({
             />
           </div>
           <div style={{ fontSize: '0.78rem', color: '#b45309', marginTop: '0.5rem' }}>
-            Streaming directly to Cloudinary with H.264 transcoding...
+            Uploading to Cloudinary; verifying and saving the video after transfer...
           </div>
         </div>
       )}
@@ -922,6 +843,7 @@ export default function PropertyVideoManager({
                       <HardDrive size={13} style={{ color: 'var(--color-brand-amber)' }} />
                       {formatBytes(vid.file_size_bytes ?? vid.file_size ?? vid.bytes)}
                     </span>
+                    {vid.width_px && vid.height_px && <span>{vid.width_px}×{vid.height_px}{Math.min(vid.width_px, vid.height_px) < 720 ? " (low resolution)" : ""}</span>}
                     {vid.format && (
                       <span
                         style={{

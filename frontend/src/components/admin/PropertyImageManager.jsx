@@ -35,7 +35,7 @@ const ALLOWED_MIME_TYPES = [
   'image/webp',
   'image/avif',
 ];
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 const MAX_FILES_PER_UPLOAD = 10;
 
 export default function PropertyImageManager({
@@ -123,6 +123,11 @@ export default function PropertyImageManager({
 
     if (stagedFiles.length + incoming.length > MAX_FILES_PER_UPLOAD) {
       setError('Maximum 10 images per upload. Remove some files and retry.');
+      return;
+    }
+
+    if (images.length + stagedFiles.length + incoming.length > 20) {
+      setError('Maximum 20 images per property. Currently saved: ' + images.length + '.');
       return;
     }
 
@@ -453,7 +458,7 @@ export default function PropertyImageManager({
             color: '#64748b',
           }}
         >
-          JPEG, PNG, WEBP, AVIF • Max 10 MB per image
+          JPEG, PNG, WEBP, AVIF • Max 5 MB each • Max 20 per property
         </span>
       </div>
 
@@ -599,7 +604,7 @@ export default function PropertyImageManager({
           Click to select images or drag &amp; drop here
         </div>
         <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
-          Upload up to 10 high-resolution property photos at once. The first uploaded image
+          Up to 10 photos per batch. Recommended: 200 KB–1 MB, 1920×1080, 16:9 or 4:3. The first uploaded image
           is automatically set as Cover if none exists.
         </div>
       </div>
@@ -969,6 +974,8 @@ export default function PropertyImageManager({
                   >
                     <img
                       src={img.image_url}
+                      loading="lazy"
+                      decoding="async"
                       alt={img.alt_text || img.caption || `Property image ${index + 1}`}
                       style={{
                         width: '100%',

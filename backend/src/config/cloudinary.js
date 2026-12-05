@@ -215,6 +215,9 @@ async function verifyCloudinaryVideoAsset(publicId, expectedFolder) {
   try {
     const details = await cloudinary.api.resource(publicId, {
       resource_type: 'video',
+      media_metadata: true,
+      media_metadata: true,
+      media_metadata: true,
     });
 
     if (

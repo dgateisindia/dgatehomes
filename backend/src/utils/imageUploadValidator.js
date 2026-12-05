@@ -1,7 +1,7 @@
 const path = require('path');
 const AppError = require('./appError');
 
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
 const MAX_FILE_COUNT = 10;
 
 const MIME_FORMATS = {
@@ -122,7 +122,7 @@ function validateImageFile(file) {
 
   if (file.buffer.length > MAX_FILE_SIZE) {
     throw new AppError(
-      'Image exceeds the 10 MB file size limit',
+      'Image exceeds the 5 MB file size limit',
       400
     );
   }

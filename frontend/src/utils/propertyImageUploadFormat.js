@@ -61,9 +61,9 @@ export async function normalizePropertyImageFile(file) {
     throw new Error(file.name + ': File is empty.');
   }
 
-  if (file.size > 10 * 1024 * 1024) {
+  if (file.size > 5 * 1024 * 1024) {
     throw new Error(
-      file.name + ': Maximum image size is 10 MB. Resize and retry.'
+      file.name + ': ' + (file.size / 1048576).toFixed(2) + ' MB exceeds the 5 MB limit. Resize and retry.'
     );
   }
 

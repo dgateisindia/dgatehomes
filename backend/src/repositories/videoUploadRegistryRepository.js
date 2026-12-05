@@ -224,7 +224,7 @@ async function reserveIdempotentVideoUpload(propertyId, actor, key) {
 
 async function findReusableVideoReservation(id, propertyId, actor) {
   const [rows] = await pool.query(
-    'SELECT upload_token AS token, cloudinary_public_id AS publicId ' +
+    'SELECT upload_token AS token, CAST(cloudinary_public_id AS CHAR CHARACTER SET utf8mb4) AS publicId ' +
     'FROM media_upload_registry ' +
     'WHERE id = ? AND property_id = ? AND cloud_name = ? ' +
     "AND resource_type = 'video' AND status = 'pending' " +

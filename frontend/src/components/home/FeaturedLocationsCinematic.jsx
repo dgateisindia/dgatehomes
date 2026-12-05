@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MapPin, ArrowRight, TrendingUp, Sparkles, Building2 } from 'lucide-react';
+import { MapPin, ArrowRight, TrendingUp, Sparkles } from 'lucide-react';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Container from '../common/Container';
@@ -14,7 +14,6 @@ const LOCATIONS = [
     name: 'Whitefield',
     tagline: 'Silicon Corridors & Master-Planned Gated Communities',
     priceTrend: '₹8,500 - ₹14,000 / sq.ft',
-    propertiesCount: '140+ Residences',
     highlights: 'Metro Phase 2 Connected • Top International Schools • ITPL Hub',
     image:
       'https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?auto=format&fit=crop&w=1600&q=85',
@@ -25,7 +24,6 @@ const LOCATIONS = [
     name: 'Indiranagar',
     tagline: 'Iconic Central Living & High-Street Luxury',
     priceTrend: '₹18,000 - ₹28,000 / sq.ft',
-    propertiesCount: '65+ Residences',
     highlights: '100ft Road Boutiques • Gourmet Dining • Central Proximity',
     image:
       'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=1200&q=85',
@@ -36,7 +34,6 @@ const LOCATIONS = [
     name: 'Hebbal & North Bangalore',
     tagline: 'Airport Expressway & High-Growth Investment Belt',
     priceTrend: '₹9,500 - ₹16,500 / sq.ft',
-    propertiesCount: '95+ Residences',
     highlights: 'Direct Airport Transit • Bellary Road Corridor • Lakeview Towers',
     image:
       'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1200&q=85',
@@ -47,7 +44,6 @@ const LOCATIONS = [
     name: 'Koramangala & HSR',
     tagline: 'Venture Founders & Established Elite Avenues',
     priceTrend: '₹15,000 - ₹25,000 / sq.ft',
-    propertiesCount: '80+ Residences',
     highlights: 'Tree-Lined Boulevards • Quiet Residential Blocks • Tech Hubs',
     image:
       'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=85',
@@ -58,7 +54,6 @@ const LOCATIONS = [
     name: 'Sarjapur Road',
     tagline: 'Expansive Farmland & Luxury Villa Townships',
     priceTrend: '₹7,800 - ₹13,000 / sq.ft',
-    propertiesCount: '110+ Residences',
     highlights: 'Carmelaram Junction • Tech Campuses • Premier Gated Enclaves',
     image:
       'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1600&q=85',
@@ -304,35 +299,6 @@ export default function FeaturedLocationsCinematic({ onSelectLocation }) {
                     zIndex: 1,
                   }}
                 />
-
-                {/* Top Badge: Inventory Count */}
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: '1.25rem',
-                    right: '1.25rem',
-                    zIndex: 2,
-                  }}
-                >
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      backgroundColor: 'rgba(255, 255, 255, 0.95)',
-                      backdropFilter: 'blur(8px)',
-                      color: 'var(--color-brand-navy)',
-                      fontWeight: '700',
-                      fontSize: '0.78rem',
-                      padding: '0.35rem 0.85rem',
-                      borderRadius: 'var(--radius-full)',
-                      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
-                    }}
-                  >
-                    <Building2 size={13} style={{ color: 'var(--color-brand-yellow)' }} />
-                    {loc.propertiesCount}
-                  </span>
-                </div>
 
                 {/* Bottom Content Area */}
                 <div

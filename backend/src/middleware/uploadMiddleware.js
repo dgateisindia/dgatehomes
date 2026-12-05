@@ -10,7 +10,7 @@ const ALLOWED_MIME_TYPES = [
 ];
 
 const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.avif'];
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB per file
+const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB per file
 const MAX_FILES_PER_REQUEST = 10;
 
 const storage = multer.memoryStorage();
@@ -57,7 +57,7 @@ function uploadPropertyImagesMiddleware(req, res, next) {
       if (err.code === 'LIMIT_FILE_SIZE') {
         return res.status(400).json({
           success: false,
-          message: 'File size exceeds the 10 MB per-image limit.',
+          message: 'File size exceeds the 5 MB per-image limit.',
         });
       }
       if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {

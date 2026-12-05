@@ -8,7 +8,7 @@ import {
   Play,
   Clock,
 } from 'lucide-react';
-import { NEUTRAL_PROPERTY_PLACEHOLDER, handlePropertyImageError } from '../../utils/propertyImages';
+import { NEUTRAL_PROPERTY_PLACEHOLDER, handlePropertyImageError, optimizedPropertyImage } from '../../utils/propertyImages';
 
 function formatDuration(seconds) {
   if (seconds == null || isNaN(seconds)) return null;
@@ -51,8 +51,8 @@ export default function PropertyGallery({
     mediaItems.push({
       type: 'image',
       id: img.id || `img-${idx}`,
-      url: img.image_url,
-      thumbnailUrl: img.image_url,
+      url: optimizedPropertyImage(img.image_url, 1920),
+      thumbnailUrl: optimizedPropertyImage(img.image_url, 320),
       caption: img.caption,
       altText: img.alt_text,
       isCover: Boolean(img.is_cover),
@@ -386,6 +386,8 @@ export default function PropertyGallery({
               >
                 <img
                   src={item.thumbnailUrl}
+                  loading="lazy"
+                  decoding="async"
                   alt={item.caption || item.title || `Media ${idx + 1}`}
                   style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   onError={handlePropertyImageError}
