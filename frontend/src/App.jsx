@@ -4,6 +4,8 @@ import { createBrowserRouter, RouterProvider, Routes, Route, Navigate } from 're
 import { ClerkProvider } from '@clerk/clerk-react';
 import { CLERK_PUBLISHABLE_KEY, isClerkConfigured } from './config/clerk';
 import ScrollToTop from './components/common/ScrollToTop';
+import RouteSeo from './components/common/RouteSeo';
+import NotFoundPage from './pages/NotFoundPage';
 import MainLayout from './layouts/MainLayout';
 import AdminLayout from './layouts/AdminLayout';
 
@@ -277,7 +279,7 @@ function AppRoutes() {
                   /></DeferredPage>
                 }
               />
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </MainLayout>
         }
@@ -291,6 +293,7 @@ function ApplicationRouteRoot() {
   return (
     <>
       <ScrollToTop />
+      <RouteSeo />
       {isClerkConfigured ? (
         <AdminAuthProvider>
           <AppRoutes />

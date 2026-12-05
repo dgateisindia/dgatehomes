@@ -1,3 +1,5 @@
+import { useSeo } from '../components/common/RouteSeo';
+import { routeSeo } from '../utils/seo.js';
 import { propertyDetailError } from '../utils/frontendReadContracts.js';
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useLocation, useNavigate, Link } from 'react-router-dom';
@@ -134,6 +136,9 @@ export default function PropertyDetailPage({
   }, [location.state?.openEnquiry, loading, error, data, selectedProperty, slug, location.pathname, navigate, setEnquiryModalOpen]);
 
   // 11. Loading State
+  const seo = routeSeo(location.pathname, location.search, !loading && !error && data?.property?.slug === slug ? data.property : null);
+  useSeo(error?.kind === 'not-found' ? { ...seo, title: 'Property Not Found | Dgate Homes', noindex: true } : seo);
+
   if (loading) {
     return (
       <div style={{ backgroundColor: 'var(--color-bg-primary)', minHeight: '85vh', padding: '3rem 0 6rem' }}>

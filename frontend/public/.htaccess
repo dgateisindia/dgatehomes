@@ -1,0 +1,50 @@
+# Dgate Homes - frontend document root (Apache / LiteSpeed)
+# Keep existing API, hosting and security directives when merging.
+# Enable Force HTTPS in Hostinger hPanel.
+DirectoryIndex index.html
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Preferred hostname (preserves path and query string).
+    RewriteCond %{HTTP_HOST} ^www\.dgatehomes\.com$ [NC]
+    RewriteRule ^ https://dgatehomes.com%{REQUEST_URI} [R=301,L,NE]
+
+    # Never route backend requests or hosting verification to React.
+    RewriteRule ^(?:api|\.well-known)(?:/|$) - [L,NC]
+
+    # Do not expose internal metadata snapshot URLs as separate pages.
+    RewriteCond %{THE_REQUEST} "\s/+seo-pages(?:/|\s|\?)" [NC]
+    RewriteRule ^seo-pages(?:/|$) - [R=404,L,NC]
+
+    # Serve build-generated metadata for the core public routes.
+    RewriteCond %{QUERY_STRING} ^$
+    RewriteRule ^$ seo-pages/home.html [L]
+    RewriteCond %{QUERY_STRING} ^$
+    RewriteRule ^properties/?$ seo-pages/properties.html [L]
+    RewriteCond %{QUERY_STRING} ^property_type_id=(1|2|5)$
+    RewriteRule ^properties/?$ seo-pages/type-%1.html [L]
+    RewriteCond %{QUERY_STRING} ^$
+    RewriteRule ^about-us/?$ seo-pages/about-us.html [L]
+
+    RewriteCond %{DOCUMENT_ROOT}/seo-pages/property/$1.html -f
+    RewriteRule ^properties/([a-zA-Z0-9][a-zA-Z0-9_-]*)/?$ seo-pages/property/$1.html [L]
+
+    # Keep real files and directories accessible.
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # Missing static assets should return 404, not React HTML.
+    RewriteRule ^(?:assets|robots\.txt$|sitemap\.xml$) - [L,NC]
+    RewriteRule \.(?:js|mjs|css|map|json|xml|txt|ico|png|jpe?g|webp|avif|gif|svg|woff2?|ttf|mp4|webm|mov|pdf)$ - [L,NC]
+
+    # React Router deep links; preserve original search parameters.
+    RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$ [NC]
+    RewriteRule ^(?:$|properties(?:/[^/]+)?/?|about-us/?|admin(?:/.*)?|sign-?up/?)$ index.html [L,NC]
+    RewriteRule ^ - [R=404,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set X-Robots-Tag "noindex, follow" "expr=%{REQUEST_URI} =~ m#^/(admin|sign-?up)(/|$)#"
+</IfModule>
