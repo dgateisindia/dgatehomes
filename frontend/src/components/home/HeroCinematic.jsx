@@ -128,7 +128,7 @@ export default function HeroCinematic({ onSearch }) {
       className="hero-cinematic"
       style={{
         position: 'relative',
-        minHeight: '100vh',
+        minHeight: 'clamp(500px, 68vh, 600px)',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'center',
@@ -136,8 +136,8 @@ export default function HeroCinematic({ onSearch }) {
         overflow: 'hidden',
         backgroundColor: '#0B0D12',
         color: '#FFFFFF',
-        paddingTop: '6rem',
-        paddingBottom: '5rem',
+        paddingTop: 'clamp(2rem, 4vw, 3rem)',
+        paddingBottom: '2rem',
       }}
     >
       {/* Background Cinematic Visual with Subtle Parallax */}
@@ -215,7 +215,7 @@ export default function HeroCinematic({ onSearch }) {
               fontWeight: '700',
               letterSpacing: '0.12em',
               textTransform: 'uppercase',
-              marginBottom: '1.75rem',
+              marginBottom: '1rem',
               backdropFilter: 'blur(8px)',
             }}
           >
@@ -230,7 +230,7 @@ export default function HeroCinematic({ onSearch }) {
               fontWeight: '800',
               lineHeight: 1.1,
               letterSpacing: '-0.035em',
-              marginBottom: '1.5rem',
+              marginBottom: '1rem',
               color: '#FFFFFF',
               textShadow: '0 4px 24px rgba(0, 0, 0, 0.6)',
             }}
@@ -264,7 +264,7 @@ export default function HeroCinematic({ onSearch }) {
               color: '#EDECE6',
               lineHeight: 1.65,
               maxWidth: '740px',
-              margin: '0 auto 2.75rem',
+              margin: '0 auto 1.5rem',
               fontWeight: '400',
               textShadow: '0 2px 12px rgba(0, 0, 0, 0.5)',
             }}
@@ -451,7 +451,7 @@ export default function HeroCinematic({ onSearch }) {
           <div
             ref={scrollCueRef}
             style={{
-              marginTop: '3.5rem',
+              marginTop: '1.25rem',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',

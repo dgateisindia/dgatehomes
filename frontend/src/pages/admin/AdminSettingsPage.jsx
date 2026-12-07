@@ -168,7 +168,7 @@ export default function AdminSettingsPage() {
             autoAssignLeads: false,
             instantWhatsappAlerts: true,
             notificationEmail: CONTACT_CONFIG.email,
-            workingDays: 'Monday to Sunday',
+            workingDays: 'Monday to Saturday',
           },
           system: {
             environment: import.meta.env.MODE || 'production',
@@ -417,7 +417,7 @@ export default function AdminSettingsPage() {
             />
             <SettingRow
               label="Advisory Hours"
-              value={contact.supportHours || 'Mon - Sun: 9:00 AM - 8:00 PM IST'}
+              value={contact.supportHours || 'Mon - Sat: 9:30 AM - 6:30 PM IST'}
             />
           </AdminCard>
 

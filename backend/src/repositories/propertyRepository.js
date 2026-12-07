@@ -35,6 +35,7 @@ const PUBLIC_SINGLE_PROPERTY_COLUMNS = [
   'p.title',
   'p.description',
   'p.price',
+  'CASE WHEN p.show_price_per_sqft = 1 THEN p.price_per_sqft ELSE NULL END AS price_per_sqft',
   'p.location',
   'p.address',
   'p.property_type',
@@ -122,7 +123,9 @@ async function findPublicProperties(filters = {}, pagination = { limit: 12, offs
     : SORT_MAPPINGS.newest;
 
   const query = `
-    SELECT ${PUBLIC_PROPERTY_COLUMNS.join(', ')}, ${priceProjection.sql}
+    SELECT ${PUBLIC_PROPERTY_COLUMNS.join(', ')}, ${priceProjection.sql},
+      (SELECT CASE WHEN rate.show_price_per_sqft = 1 THEN rate.price_per_sqft ELSE NULL END
+       FROM properties rate WHERE rate.id = vw_public_properties.id) AS price_per_sqft
     FROM vw_public_properties
     ${whereSql}
     ORDER BY ${sortClause}

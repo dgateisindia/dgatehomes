@@ -17,6 +17,8 @@ export function createPropertyFormDefaults() {
     title: '',
     description: '',
     price: '',
+    price_per_sqft: '',
+    show_price_per_sqft: false,
     location: '',
     address: '',
     property_type_id: '',

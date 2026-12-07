@@ -549,3 +549,23 @@ test('ERROR: sent headers delegate to next middleware', () => {
   assert.equal(f.state.status, null);
   assert.equal(f.state.body, null);
 });
+
+test('R06: rate optional and legacy payload remains compatible', () => {
+  const data = accepted(validateAdminPropertyPayload(property()));
+  assert.equal(Object.hasOwn(data, 'price_per_sqft'), false);
+  assert.equal(Object.hasOwn(data, 'show_price_per_sqft'), false);
+});
+test('R06: valid rate and display flag preserved', () => {
+  const data = accepted(validateAdminPropertyPayload(property({price_per_sqft: '8500.25', show_price_per_sqft: true})));
+  assert.equal(data.price_per_sqft, 8500.25);
+  assert.equal(data.show_price_per_sqft, true);
+});
+test('R06: reject invalid rate and flags', () => {
+  for (const rate of [0, -1, '1.234', 'abc', true, Infinity]) rejected(validateAdminPropertyPayload(property({price_per_sqft: rate})));
+  rejected(validateAdminPropertyPayload(property({show_price_per_sqft: true, price_per_sqft: null})));
+  rejected(validateAdminPropertyPayload(property({show_price_per_sqft: 'true', price_per_sqft: 100})));
+});
+test('R06: hidden or cleared rate accepted', () => {
+  assert.equal(accepted(validateAdminPropertyPayload(property({price_per_sqft: null, show_price_per_sqft: false}))).price_per_sqft, null);
+  assert.equal(accepted(validateAdminPropertyPayload(property({price_per_sqft: 8500, show_price_per_sqft: false}))).show_price_per_sqft, false);
+});

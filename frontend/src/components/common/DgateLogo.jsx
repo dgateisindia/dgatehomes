@@ -34,12 +34,12 @@ export default function DgateLogo({
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: '#FFFFFF',
-          borderRadius: '8px',
-          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.12)',
+          backgroundColor: 'transparent',
+          borderRadius: '0',
+          boxShadow: 'none',
           lineHeight: 0,
           boxSizing: 'border-box',
-          overflow: 'hidden',
+          overflow: 'visible',
           ...containerStyle,
         }}
       >
@@ -48,7 +48,7 @@ export default function DgateLogo({
           alt={alt}
           className="dgate-logo-header-img"
           style={{
-            aspectRatio: '1024 / 723',
+            aspectRatio: 'auto',
             objectFit: 'contain',
             display: 'block',
             flexShrink: 0,
@@ -58,18 +58,22 @@ export default function DgateLogo({
         />
         <style>{`
           .dgate-logo-header {
-            height: 52px;
-            padding: 8px 12px;
+            height: 100px;
+            padding: 0;
           }
           .dgate-logo-header-img {
+ height: 100%;
+ max-width: 155px;
             width: ${width ? (typeof width === 'number' ? `${width}px` : width) : '155px'};
           }
           @media (max-width: 640px) {
             .dgate-logo-header {
-              height: 46px;
-              padding: 6px 10px;
+              height: 80px;
+              padding: 0;
             }
             .dgate-logo-header-img {
+ height: 100%;
+ max-width: 155px;
               width: ${width ? 'auto' : '130px'};
             }
           }
@@ -78,7 +82,7 @@ export default function DgateLogo({
     );
   }
 
-  // Admin panel sidebar variant: compact, hugging the logo, 155px width, 6px 10px padding, 10px radius
+  // Admin panel sidebar variant: compact, hugging the logo, 190px width, 6px 10px padding, 10px radius
   if (variant === 'adminSidebar' || variant === 'admin') {
     return (
       <div
@@ -87,12 +91,12 @@ export default function DgateLogo({
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: '#FFFFFF',
-          borderRadius: '10px',
-          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.14)',
+          backgroundColor: 'transparent',
+          borderRadius: '0',
+          boxShadow: 'none',
           lineHeight: 0,
           boxSizing: 'border-box',
-          overflow: 'hidden',
+          overflow: 'visible',
           ...containerStyle,
         }}
       >
@@ -101,7 +105,7 @@ export default function DgateLogo({
           alt={alt}
           className="dgate-logo-admin-sidebar-img"
           style={{
-            aspectRatio: '1024 / 723',
+            aspectRatio: 'auto',
             objectFit: 'contain',
             display: 'block',
             flexShrink: 0,
@@ -111,19 +115,23 @@ export default function DgateLogo({
         />
         <style>{`
           .dgate-logo-admin-sidebar {
-            height: 50px;
-            padding: 6px 10px;
+            height: 100px;
+            padding: 0;
           }
           .dgate-logo-admin-sidebar-img {
-            width: ${width ? (typeof width === 'number' ? `${width}px` : width) : '155px'};
+            height: 100%;
+            max-width: 190px;
+            width: ${width ? (typeof width === 'number' ? `${width}px` : width) : '190px'};
           }
           @media (max-width: 640px) {
             .dgate-logo-admin-sidebar {
-              height: 44px;
-              padding: 5px 8px;
+              height: 80px;
+              padding: 0;
             }
             .dgate-logo-admin-sidebar-img {
-              width: ${width ? 'auto' : '135px'};
+            height: 100%;
+            max-width: 190px;
+              width: ${width ? 'auto' : '155px'};
             }
           }
         `}</style>

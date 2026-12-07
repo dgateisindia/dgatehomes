@@ -1,3 +1,4 @@
+import { formatPricePerSqft } from '../utils/pricePerSqft';
 import { useSeo } from '../components/common/RouteSeo';
 import { routeSeo } from '../utils/seo.js';
 import { propertyDetailError } from '../utils/frontendReadContracts.js';
@@ -391,6 +392,7 @@ export default function PropertyDetailPage({
                       ? `Starting from ${formatPrice(property.price, ENABLE_RENT_LISTINGS ? property.listing_type : 'sale')}`
                       : formatPrice(property.price, ENABLE_RENT_LISTINGS ? property.listing_type : 'sale')}
                   </span>
+                    {formatPricePerSqft(property.price_per_sqft) && <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'inherit' }}>{formatPricePerSqft(property.price_per_sqft)}</div>}
                 </div>
               </div>
 

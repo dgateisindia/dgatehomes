@@ -24,7 +24,7 @@ function getSanitizedSettings() {
       phoneDisplay: '+91 98765 43210',
       whatsapp: '+919876543210',
       email: 'contact@dgatehomes.com',
-      supportHours: 'Mon - Sun: 9:00 AM - 8:00 PM IST',
+      supportHours: 'Mon - Sat: 9:30 AM - 6:30 PM IST',
     },
     socialLinks: {
       facebook: 'https://facebook.com/dgatehomes',
@@ -37,7 +37,7 @@ function getSanitizedSettings() {
       autoAssignLeads: false,
       instantWhatsappAlerts: true,
       notificationEmail: 'contact@dgatehomes.com',
-      workingDays: 'Monday to Sunday',
+      workingDays: 'Monday to Saturday',
     },
     system: {
       environment: config.nodeEnv,

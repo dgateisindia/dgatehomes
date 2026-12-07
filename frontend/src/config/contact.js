@@ -24,7 +24,11 @@ export const CONTACT = {
 
   // Physical Location & Operating Hours
   address: '218, 2nd Floor, JP Royale Complex, 13th cross, Sampige Rd, Malleshwaram, Bengaluru, Karnataka 560003',
-  supportHours: 'Mon - Sun: 9:00 AM - 8:00 PM IST',
+  supportHours: 'Mon - Sat: 9:30 AM - 6:30 PM IST',
+
+  getMapsUrl() {
+    return "https://www.google.com/maps/search/?api=1&query=JP%20Royale%20Complex%2C%20Malleshwaram%2C%20Bengaluru";
+  },
 
   socialLinks: {
     facebook: 'https://facebook.com/dgatehomes',

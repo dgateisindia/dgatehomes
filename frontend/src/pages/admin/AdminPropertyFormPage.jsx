@@ -352,6 +352,8 @@ export default function AdminPropertyFormPage() {
           title: p.title || '',
           description: p.description || '',
           price: p.price != null ? String(Number(p.price)) : '',
+          price_per_sqft: p.price_per_sqft == null ? '' : String(p.price_per_sqft),
+          show_price_per_sqft: Number(p.show_price_per_sqft) === 1,
           location: p.location || '',
           address: p.address || '',
           property_type_id: p.property_type_id ? String(p.property_type_id) : '',
@@ -726,6 +728,8 @@ export default function AdminPropertyFormPage() {
         title: formData.title.trim(),
         description: formData.description.trim(),
         price: basePrice,
+        price_per_sqft: formData.price_per_sqft === '' ? null : formData.price_per_sqft,
+        show_price_per_sqft: Boolean(formData.show_price_per_sqft),
         location: formData.location.trim(),
         address: formData.address.trim(),
         property_type_id: Number(formData.property_type_id),
@@ -1337,6 +1341,16 @@ export default function AdminPropertyFormPage() {
               )}
             </div>
           </div>
+        </div>
+
+        <div style={sectionCardStyle}>
+          <label style={labelStyle} htmlFor="property-field-price_per_sqft">Price per Sq. Ft. (₹) — Optional</label>
+          <input {...fieldValidationProps("price_per_sqft")} name="price_per_sqft" type="number" min="0.01" max="9999999999999.99" step="0.01" value={formData.price_per_sqft} onChange={handleInputChange} required={formData.show_price_per_sqft} style={inputStyle} placeholder="e.g. 8500" />
+          {renderFieldError("price_per_sqft")}
+          <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginTop: '0.75rem' }}>
+            <input type="checkbox" name="show_price_per_sqft" checked={formData.show_price_per_sqft} onChange={handleInputChange} /> Display price per sq. ft. on website
+          </label>
+          <p style={{ fontSize: '0.8rem', color: '#64748b' }}>Enter the actual rate per square foot manually. This does not change the total property price.</p>
         </div>
 
         {/* 3. Property Details */}

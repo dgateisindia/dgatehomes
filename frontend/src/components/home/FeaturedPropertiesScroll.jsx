@@ -1,3 +1,4 @@
+import { formatPricePerSqft } from '../../utils/pricePerSqft';
 import React, { useEffect, useRef, useState } from 'react';
 import { getPropertyCardSummary } from '../../utils/propertyCardSummary';
 import { useNavigate } from 'react-router-dom';
@@ -426,6 +427,7 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
                       >
                         {summary.displayPrice}
                       </span>
+                    {formatPricePerSqft(prop.price_per_sqft) && <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#FFFFFF', textShadow: '0 2px 8px #000' }}>{formatPricePerSqft(prop.price_per_sqft)}</div>}
                     </div>
 
                     {/* Title */}

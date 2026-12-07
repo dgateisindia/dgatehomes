@@ -135,6 +135,9 @@ async function updateAdminPropertyInternal(rawId, rawBody, adminContext, connect
   }
 
   const data = validation.data;
+  if (data.price_per_sqft === undefined) data.price_per_sqft = existingBundle.property.price_per_sqft ?? null;
+  if (data.show_price_per_sqft === undefined) data.show_price_per_sqft = Number(existingBundle.property.show_price_per_sqft) === 1;
+  if (data.price_per_sqft === null) data.show_price_per_sqft = false;
   await validateAndResolveForeignKeys(data, existingBundle.property, connection);
   data.baseSlug = slugifyTitle(data.title);
 

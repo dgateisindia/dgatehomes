@@ -229,7 +229,7 @@ export default function PropertyCategories({ onSelectCategory }) {
                           letterSpacing: '0.04em',
                         }}
                       >
-                        {pt.segment}
+                        {pt.slug === 'farm-house' ? 'Investment Property' : pt.slug === 'plot' ? 'Plots' : pt.segment}
                       </span>
                     )}
                   </div>

@@ -6,6 +6,7 @@ export const PROPERTY_FIELD_NAMES = [
   'address',
   'description',
   'price',
+  'price_per_sqft',
   'bathrooms',
   'area',
   'units_available'
@@ -61,6 +62,9 @@ export function validatePropertyField(name, rawValue) {
       return decimal(0.01, 9999999999999.99)
         ? ''
         : 'Enter a valid positive price with up to 2 decimal places.';
+
+    case 'price_per_sqft':
+      return !value || decimal(0.01, 9999999999999.99) ? '' : 'Enter a positive rate with up to 2 decimal places.';
 
     case 'area':
       return !value || decimal(0.01, 9999999999.99)

@@ -6,6 +6,7 @@ import PropertyCategoriesCinematic from '../components/home/PropertyCategoriesCi
 import WhyDgateCinematic from '../components/home/WhyDgateCinematic';
 import FeaturedLocationsCinematic from '../components/home/FeaturedLocationsCinematic';
 import InvestmentJvSection from '../components/home/InvestmentJvSection';
+import OfficeLocation from '../components/home/OfficeLocation';
 import FinalCtaCinematic from '../components/home/FinalCtaCinematic';
 import EnquiryModal from '../components/common/EnquiryModal';
 import { useSmoothScroll } from '../hooks/useSmoothScroll';
@@ -107,6 +108,8 @@ export default function HomePage({ enquiryModalOpen, setEnquiryModalOpen }) {
 
       {/* 8. Final CTA (Minimal Panoramic Luxury Banner) */}
       <FinalCtaCinematic onOpenEnquiry={() => handleOpenEnquiry(null)} />
+
+      <OfficeLocation />
 
       {/* Global Lead Enquiry Modal */}
       <EnquiryModal

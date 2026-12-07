@@ -43,7 +43,7 @@ export default function Footer() {
           {/* Brand Info */}
           <div>
             <div style={{ marginBottom: '1.25rem' }}>
-              <DgateLogo onDark height={48} />
+              <DgateLogo height={100} width={155} style={{ aspectRatio: "auto", objectFit: "contain" }} />
             </div>
 
             <p style={{ fontSize: '0.92rem', lineHeight: 1.65, marginBottom: '1.5rem', color: '#c4c1e0' }}>
@@ -117,7 +117,7 @@ export default function Footer() {
               Prime Localities
             </h4>
             <ul style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.9rem' }}>
-              {['Whitefield, Bangalore', 'Indiranagar, Bangalore', 'Koramangala, Bangalore', 'Sarjapur Road, Bangalore', 'Hebbal & North Bangalore', 'HSR Layout, Bangalore'].map((loc) => (
+              {['Whitefield, Bangalore', 'Sarjapur Road, Bangalore', 'Hebbal & North Bangalore'].map((loc) => (
                 <li key={loc}>
                   <a
                     href="#locations"
@@ -140,7 +140,7 @@ export default function Footer() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', fontSize: '0.9rem' }}>
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
                 <MapPin size={18} style={{ color: 'var(--color-brand-yellow)', flexShrink: 0, marginTop: '2px' }} />
-                <span>{CONTACT.address}</span>
+                <a href={CONTACT.getMapsUrl()} target="_blank" rel="noopener noreferrer" style={{ color: '#e5e7eb' }}>{CONTACT.address}</a>
               </div>
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
                 <Phone size={18} style={{ color: 'var(--color-brand-yellow)', flexShrink: 0, marginTop: '2px' }} />

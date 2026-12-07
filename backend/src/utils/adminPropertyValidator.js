@@ -292,6 +292,13 @@ function validatePropertyNumericFields(body, errors) {
     // Property-level validation.
 
     check(body.price, 'price', 0.01, moneyMax, 2);
+    check(body.price_per_sqft, 'price_per_sqft', 0.01, moneyMax, 2);
+    if (body.show_price_per_sqft !== undefined && typeof body.show_price_per_sqft !== 'boolean') {
+      errors.push('show_price_per_sqft must be a boolean');
+    }
+    if (body.show_price_per_sqft === true && (body.price_per_sqft == null || String(body.price_per_sqft).trim() === '')) {
+      errors.push('price_per_sqft is required when display is enabled');
+    }
     check(body.area, 'area', 0.01, areaMax, 2);
     check(body.bedrooms, 'bedrooms', 0, 100);
     check(body.bathrooms, 'bathrooms', 0, 100);
@@ -846,6 +853,8 @@ function validateAdminPropertyPayload(body = {}) {
       title,
       description,
       price,
+      ...(body.price_per_sqft !== undefined ? { price_per_sqft: body.price_per_sqft == null || String(body.price_per_sqft).trim() === '' ? null : Number(body.price_per_sqft) } : {}),
+      ...(body.show_price_per_sqft !== undefined ? { show_price_per_sqft: body.show_price_per_sqft } : {}),
       location,
       address,
       property_type_id: propertyTypeId,

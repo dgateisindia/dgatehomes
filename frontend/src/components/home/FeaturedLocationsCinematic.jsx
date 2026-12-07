@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MapPin, ArrowRight, TrendingUp, Sparkles } from 'lucide-react';
+import { MapPin, ArrowRight, Sparkles } from 'lucide-react';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Container from '../common/Container';
@@ -13,51 +13,25 @@ const LOCATIONS = [
     id: 'whitefield',
     name: 'Whitefield',
     tagline: 'Silicon Corridors & Master-Planned Gated Communities',
-    priceTrend: '₹8,500 - ₹14,000 / sq.ft',
     highlights: 'Metro Phase 2 Connected • Top International Schools • ITPL Hub',
     image:
       'https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?auto=format&fit=crop&w=1600&q=85',
-    isLarge: true,
-  },
-  {
-    id: 'indiranagar',
-    name: 'Indiranagar',
-    tagline: 'Iconic Central Living & High-Street Luxury',
-    priceTrend: '₹18,000 - ₹28,000 / sq.ft',
-    highlights: '100ft Road Boutiques • Gourmet Dining • Central Proximity',
-    image:
-      'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=1200&q=85',
-    isLarge: false,
   },
   {
     id: 'hebbal',
     name: 'Hebbal & North Bangalore',
     tagline: 'Airport Expressway & High-Growth Investment Belt',
-    priceTrend: '₹9,500 - ₹16,500 / sq.ft',
     highlights: 'Direct Airport Transit • Bellary Road Corridor • Lakeview Towers',
     image:
       'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1200&q=85',
-    isLarge: false,
-  },
-  {
-    id: 'koramangala',
-    name: 'Koramangala & HSR',
-    tagline: 'Venture Founders & Established Elite Avenues',
-    priceTrend: '₹15,000 - ₹25,000 / sq.ft',
-    highlights: 'Tree-Lined Boulevards • Quiet Residential Blocks • Tech Hubs',
-    image:
-      'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=85',
-    isLarge: false,
   },
   {
     id: 'sarjapur',
     name: 'Sarjapur Road',
     tagline: 'Expansive Farmland & Luxury Villa Townships',
-    priceTrend: '₹7,800 - ₹13,000 / sq.ft',
     highlights: 'Carmelaram Junction • Tech Campuses • Premier Gated Enclaves',
     image:
       'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1600&q=85',
-    isLarge: true,
   },
 ];
 
@@ -232,18 +206,8 @@ export default function FeaturedLocationsCinematic({ onSelectLocation }) {
           }}
         >
           {LOCATIONS.map((loc, idx) => {
-            // Layout configuration: First & Last span 7 and 5 or 12, Middle span 4 each
-            let gridColSpan = 'span 4';
-            let cardHeight = 'clamp(360px, 45vh, 460px)';
-
-            if (idx === 0) {
-              gridColSpan = 'span 7';
-            } else if (idx === 1) {
-              gridColSpan = 'span 5';
-            } else if (idx === 4) {
-              gridColSpan = 'span 12';
-              cardHeight = 'clamp(360px, 42vh, 440px)';
-            }
+            const gridColSpan = 'span 4';
+            const cardHeight = 'clamp(360px, 45vh, 460px)';
 
             return (
               <div
@@ -364,24 +328,12 @@ export default function FeaturedLocationsCinematic({ onSelectLocation }) {
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'space-between',
+                      justifyContent: 'flex-end',
                       paddingTop: '0.85rem',
                       borderTop: '1px solid rgba(221, 217, 207, 0.25)',
                       fontSize: '0.86rem',
                     }}
                   >
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.4rem',
-                        color: '#FFFFFF',
-                        fontWeight: '600',
-                      }}
-                    >
-                      <TrendingUp size={15} style={{ color: 'var(--color-brand-yellow)' }} />
-                      {loc.priceTrend}
-                    </span>
 
                     <span
                       style={{

@@ -53,6 +53,7 @@ async function getPropertyBySlug(slug) {
     title: rawProperty.title,
     description: rawProperty.description,
     price: rawProperty.price,
+    price_per_sqft: rawProperty.price_per_sqft ?? null,
     location: rawProperty.location,
     address: rawProperty.address,
     property_type: rawProperty.property_type,
