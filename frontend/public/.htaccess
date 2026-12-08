@@ -22,7 +22,9 @@ DirectoryIndex index.html
     RewriteRule ^$ seo-pages/home.html [L]
     RewriteCond %{QUERY_STRING} ^$
     RewriteRule ^properties/?$ seo-pages/properties.html [L]
-    RewriteCond %{QUERY_STRING} ^property_type_id=(1|2|5)$
+    RewriteCond %{QUERY_STRING} ^property_type_id=([1-9][0-9]*)$
+    RewriteCond %{DOCUMENT_ROOT}/seo-pages/type-%1.html -f
+    RewriteCond %{QUERY_STRING} ^property_type_id=([1-9][0-9]*)$
     RewriteRule ^properties/?$ seo-pages/type-%1.html [L]
     RewriteCond %{QUERY_STRING} ^$
     RewriteRule ^about-us/?$ seo-pages/about-us.html [L]

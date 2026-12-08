@@ -1,6 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { routeSeo } from '../../utils/seo.js';
+import { routeSeo, categoryMap } from '../../utils/seo.js';
+
+import { propertyTypeService } from '../../services/propertyTypeService.js';
 
 export function useSeo(metadata, enabled = true) {
   const { title, description, canonical, noindex } = metadata;
@@ -37,6 +39,16 @@ export function useSeo(metadata, enabled = true) {
 
 export default function RouteSeo() {
   const { pathname, search } = useLocation();
-  useSeo(routeSeo(pathname, search), !/^\/properties\/[^/]+\/?$/.test(pathname));
+  const [categories, setCategories] = useState(null);
+  const filtered = pathname.replace(/\/+$/, '') === '/properties' && new URLSearchParams(search).has('property_type_id');
+  useEffect(() => {
+    if (!filtered || categories !== null) return;
+    let active = true;
+    propertyTypeService.getPropertyTypes().then(types => {
+      if (active) setCategories(categoryMap(types));
+    }).catch(() => { /* Keep existing metadata on temporary API failure. */ });
+    return () => { active = false; };
+  }, [filtered, categories]);
+  useSeo(routeSeo(pathname, search, null, categories ?? undefined), !/^\/properties\/[^/]+\/?$/.test(pathname) && (!filtered || categories !== null));
   return null;
 }
