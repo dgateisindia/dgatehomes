@@ -13,7 +13,8 @@ export default function Navbar({ onOpenEnquiry }) {
 
   const navLinks = [
     { label: 'Properties', href: '/properties', isRoute: true },
-    { label: 'Buy', href: '/properties?listing_type=sale', isRoute: true },
+    // Buy navigation hidden: Properties already provides the sale listings.
+    // { label: 'Buy', href: '/properties?listing_type=sale', isRoute: true },
     ...(ENABLE_RENT_LISTINGS ? [{ label: 'Rent', href: '/properties?listing_type=rent', isRoute: true }] : []),
     { label: 'Categories', href: '/#categories', isRoute: false },
     { label: 'Prime Locations', href: '/#locations', isRoute: false },

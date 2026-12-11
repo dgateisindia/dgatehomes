@@ -220,7 +220,7 @@ export default function HeroCinematic({ onSearch }) {
             }}
           >
             <Sparkles size={13} />
-            <span>Curated Luxury Real Estate &bull; Bangalore</span>
+            <span>Curated Luxury Real Estate</span>
           </div>
 
           {/* Large Typography Headline (Line-by-Line Reveal) */}

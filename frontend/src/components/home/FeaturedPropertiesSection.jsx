@@ -23,7 +23,7 @@ export default function FeaturedPropertiesSection({ onSelectProperty, onOpenEnqu
         <SectionHeader
           badge="Featured Residences"
           title="Handpicked Luxury Properties"
-          subtitle="Carefully inspected and certified luxury residences in Bangalore's most sought-after prime neighborhoods."
+          subtitle="Carefully inspected and certified luxury residences in sought-after prime neighborhoods."
           align="left"
           action={
             <div style={{ display: 'flex', gap: '0.75rem' }}>
@@ -157,7 +157,7 @@ export default function FeaturedPropertiesSection({ onSelectProperty, onOpenEnqu
             </h3>
 
             <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '2rem' }}>
-              Our property acquisition team is currently verifying and onboarding brand new ultra-luxury residences across Bangalore. Looking for off-market or upcoming project opportunities?
+              Our property acquisition team is currently verifying and onboarding brand new ultra-luxury residences across India. Looking for off-market or upcoming project opportunities?
             </p>
 
             <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap' }}>

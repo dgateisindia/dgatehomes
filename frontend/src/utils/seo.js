@@ -17,7 +17,7 @@ const page = (title, description, path, noindex = false) => ({
 export function routeSeo(pathname, search = '', property = null, categories = CATEGORIES) {
   const path = pathname.replace(/\/+$/, '') || '/';
   if (path === '/') return page(HOME_TITLE, HOME_DESCRIPTION, '/');
-  if (path === '/about-us') return page('About Us | Dgate Homes', 'Learn about Dgate Homes and our approach to premium real estate in Bangalore.', path);
+  if (path === '/about-us') return page('About Us | Dgate Homes', 'Learn about Dgate Homes and our approach to premium real estate across India.', path);
   if (path === '/properties') {
     const query = new URLSearchParams(search);
     const type = query.get('property_type_id');
@@ -29,8 +29,8 @@ export function routeSeo(pathname, search = '', property = null, categories = CA
         (key === 'page' && value === '1') ||
         (key === 'sort' && value === 'newest') ||
         /^utm_/i.test(key) || ['gclid', 'fbclid'].includes(key)));
-    return page(category ? category + ' for Sale in Bangalore | Dgate Homes' : 'Properties for Sale in Bangalore | Dgate Homes',
-      category ? 'Explore ' + category.toLowerCase() + ' for sale in Bangalore with Dgate Homes. View property details and enquire about available listings.' : 'Explore properties for sale in Bangalore, including apartments, villas and plots. Find your ideal property with Dgate Homes.', complex ? null : canonical, complex);
+    return page(category ? category + ' for Sale in India | Dgate Homes' : 'Properties for Sale in India | Dgate Homes',
+      category ? 'Explore ' + category.toLowerCase() + ' for sale in India with Dgate Homes. View property details and enquire about available listings.' : 'Explore properties for sale in India, including apartments, villas and plots. Find your ideal property with Dgate Homes.', complex ? null : canonical, complex);
   }
   if (/^\/properties\/[^/]+$/.test(path)) {
     if (property && property.status === 'published' && property.listing_type === 'sale' && property.slug && path === '/properties/' + encodeURIComponent(property.slug)) {

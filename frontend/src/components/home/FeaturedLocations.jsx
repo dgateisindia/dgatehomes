@@ -17,7 +17,7 @@ const LOCATIONS = [
     image: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=700&q=80',
   },
   {
-    name: 'Hebbal & North Bangalore',
+    name: 'North Bangalore',
     subtext: 'Airport Expressway & High-Rise Skylines',
     image: 'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=700&q=80',
   },
@@ -39,7 +39,7 @@ export default function FeaturedLocations({ onSelectLocation }) {
       <Container>
         <SectionHeader
           badge="Prime Addresses"
-          title="Explore Premier Bangalore Localities"
+          title="Explore Premier Localities"
           subtitle="Discover micro-markets with the highest capital appreciation, elite schools, and vibrant infrastructure."
           align="left"
         />

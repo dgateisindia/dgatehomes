@@ -257,7 +257,7 @@ export default function PropertiesPage({ enquiryModalOpen, setEnquiryModalOpen }
                 marginBottom: '0.75rem',
               }}
             >
-              Verified Luxury Properties in <span style={{ color: 'var(--color-yellow-primary)' }}>Bangalore</span>
+              Verified Luxury Properties Across <span style={{ color: 'var(--color-yellow-primary)' }}>India</span>
             </h1>
 
             <p style={{ fontSize: '1.05rem', color: '#d1d5db', lineHeight: 1.6 }}>

@@ -23,6 +23,7 @@ import {
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Container from '../components/common/Container';
+import OfficeLocation from '../components/home/OfficeLocation';
 import PrimaryButton from '../components/common/PrimaryButton';
 import EnquiryModal from '../components/common/EnquiryModal';
 import { CONTACT } from '../config/contact';
@@ -517,7 +518,7 @@ export default function AboutUsPage({ enquiryModalOpen, setEnquiryModalOpen }) {
                   icon: Compass,
                   title: 'Deep Market Knowledge',
                   description:
-                    'Practical understanding of locality growth dynamics, infrastructure corridors, and realistic pricing across Bangalore.',
+                    'Practical understanding of locality growth dynamics, infrastructure corridors, and realistic pricing across local markets.',
                 },
               ].map((item, index) => {
                 const IconComponent = item.icon;
@@ -1434,8 +1435,7 @@ export default function AboutUsPage({ enquiryModalOpen, setEnquiryModalOpen }) {
                 lineHeight: 1.65,
               }}
             >
-              Four defining principles that make Dgate Homes your trusted partner in Bangalore real
-              estate.
+              Four defining principles that make Dgate Homes your trusted partner in real estate.
             </p>
           </div>
 
@@ -1457,7 +1457,7 @@ export default function AboutUsPage({ enquiryModalOpen, setEnquiryModalOpen }) {
                 icon: MapPin,
                 title: 'Local Market Understanding',
                 description:
-                  'Practical insight into Bangalore’s prime micro-markets, upcoming metro lines, arterial corridors, and authentic property valuations.',
+                  'Practical insight into prime micro-markets, upcoming metro lines, arterial corridors, and authentic property valuations.',
               },
               {
                 icon: UserCheck,
@@ -1718,6 +1718,8 @@ export default function AboutUsPage({ enquiryModalOpen, setEnquiryModalOpen }) {
           </div>
         </Container>
       </section>
+
+      <OfficeLocation />
 
       {/* Global Interactive Lead / Property Enquiry Modal */}
       <EnquiryModal

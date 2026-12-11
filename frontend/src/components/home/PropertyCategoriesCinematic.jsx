@@ -44,7 +44,7 @@ function getCategoryDescription(pt) {
   if (slug === 'land') return 'Prime agricultural and strategic investment development parcels';
   if (slug === 'commercial-site') return 'Strategic commercial plots positioned along high-growth arterial corridors';
   if (slug === 'commercial-building') return 'Grade-A corporate office suites, retail showrooms, and tech park assets';
-  return `Explore verified ${pt.name} listings in prime Bangalore locations`;
+  return `Explore verified ${pt.name} listings in prime locations`;
 }
 
 export default function PropertyCategoriesCinematic({ onSelectCategory }) {

@@ -100,7 +100,7 @@ export default function HeroSearch({ onSearch }) {
             }}
           >
             <Sparkles size={14} />
-            <span>Bangalore&apos;s Elite Real Estate Destination</span>
+            <span>Your Elite Real Estate Destination</span>
           </div>
 
           {/* Hero Headline */}

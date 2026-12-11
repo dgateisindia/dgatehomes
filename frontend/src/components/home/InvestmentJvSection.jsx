@@ -21,7 +21,7 @@ const JV_PILLARS = [
     number: '01',
     icon: Layers,
     title: 'Land Monetization & Joint Developments (JD)',
-    subtitle: 'Maximize the intrinsic value of your prime Bangalore land parcels',
+    subtitle: 'Maximize the intrinsic value of your prime land parcels',
     description:
       'We connect land owners with top-tier developers through transparent revenue-sharing or area-sharing joint development agreements. Our advisory structures clear legal terms, milestone guarantees, and maximum floor area realization.',
     points: [
@@ -247,7 +247,7 @@ export default function InvestmentJvSection({ onOpenEnquiry }) {
                     marginBottom: '1.5rem',
                   }}
                 >
-                  Have prime land in Bangalore or looking to deploy capital into high-yield commercial real estate?
+                  Have prime land or looking to deploy capital into high-yield commercial real estate?
                   Our senior advisory desk provides private and confidential consultations.
                 </p>
 
@@ -305,7 +305,7 @@ export default function InvestmentJvSection({ onOpenEnquiry }) {
                   margin: '0 0 1rem 0',
                 }}
               >
-                Unlocking Maximum Value from Prime Bangalore Real Estate
+                Unlocking Maximum Value from Prime Real Estate
               </h2>
 
               <p

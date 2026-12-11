@@ -32,7 +32,7 @@ const STATS = [
     target: 12,
     prefix: '',
     suffix: '+ Yrs',
-    label: 'Bangalore Leadership',
+    label: 'Real Estate Leadership',
     subtext: 'Trusted advisory across prime micro-markets',
   },
 ];

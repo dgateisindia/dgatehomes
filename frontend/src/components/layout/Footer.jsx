@@ -1,3 +1,4 @@
+import { buildPropertiesUrl } from '../../utils/queryHelper';
 import { usePropertyTypes } from '../../hooks/usePropertyTypes';
 import { findPublicPropertyType } from '../../utils/publicListingPolicy';
 import React from 'react';
@@ -117,16 +118,20 @@ export default function Footer() {
               Prime Localities
             </h4>
             <ul style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.9rem' }}>
-              {['Whitefield, Bangalore', 'Sarjapur Road, Bangalore', 'Hebbal & North Bangalore'].map((loc) => (
-                <li key={loc}>
-                  <a
-                    href="#locations"
+              {[
+                { label: 'Whitefield, Bangalore', location: 'Whitefield' },
+                { label: 'Sarjapur Road, Bangalore', location: 'Sarjapur Road' },
+                { label: 'North Bangalore', location: 'North Bangalore' }
+              ].map(({ label, location }) => (
+                <li key={location}>
+                  <Link
+                    to={buildPropertiesUrl({ location, listing_type: 'sale' })}
                     style={{ color: '#9ca3af', transition: 'color var(--transition-fast)' }}
                     onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--color-brand-yellow)')}
                     onMouseLeave={(e) => (e.currentTarget.style.color = '#9ca3af')}
                   >
-                    {loc}
-                  </a>
+                    {label}
+                  </Link>
                 </li>
               ))}
             </ul>

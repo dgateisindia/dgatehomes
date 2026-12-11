@@ -18,8 +18,8 @@ const LOCATIONS = [
       'https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?auto=format&fit=crop&w=1600&q=85',
   },
   {
-    id: 'hebbal',
-    name: 'Hebbal & North Bangalore',
+    id: 'north-bangalore',
+    name: 'North Bangalore',
     tagline: 'Airport Expressway & High-Growth Investment Belt',
     highlights: 'Direct Airport Transit • Bellary Road Corridor • Lakeview Towers',
     image:
@@ -181,7 +181,7 @@ export default function FeaturedLocationsCinematic({ onSelectLocation }) {
               margin: '0 0 1rem 0',
             }}
           >
-            Curated Bangalore Addresses
+            Curated Addresses
           </h2>
 
           <p
