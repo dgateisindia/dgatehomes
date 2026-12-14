@@ -191,9 +191,8 @@ export default function PropertyCard({ property, onEnquire, onClick }) {
               letterSpacing: '-0.02em',
             }}
           >
-            {displayPrice}
+            {formatPricePerSqft(property.price_per_sqft) || displayPrice}
           </span>
-                    {formatPricePerSqft(property.price_per_sqft) && <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#FFFFFF', textShadow: '0 2px 8px #000' }}>{formatPricePerSqft(property.price_per_sqft)}</div>}
         </div>
       </div>
 

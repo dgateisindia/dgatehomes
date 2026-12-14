@@ -1348,9 +1348,9 @@ export default function AdminPropertyFormPage() {
           <input {...fieldValidationProps("price_per_sqft")} name="price_per_sqft" type="number" min="0.01" max="9999999999999.99" step="0.01" value={formData.price_per_sqft} onChange={handleInputChange} required={formData.show_price_per_sqft} style={inputStyle} placeholder="e.g. 8500" />
           {renderFieldError("price_per_sqft")}
           <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginTop: '0.75rem' }}>
-            <input type="checkbox" name="show_price_per_sqft" checked={formData.show_price_per_sqft} onChange={handleInputChange} /> Display price per sq. ft. on website
+            <input type="checkbox" name="show_price_per_sqft" checked={formData.show_price_per_sqft} onChange={handleInputChange} /> Display only price per sq. ft. on website
           </label>
-          <p style={{ fontSize: '0.8rem', color: '#64748b' }}>Enter the actual rate per square foot manually. This does not change the total property price.</p>
+          <p style={{ fontSize: '0.8rem', color: '#64748b' }}>When enabled, the website shows this rate instead of the overall starting price. The stored total price and price history are unchanged.</p>
         </div>
 
         {/* 3. Property Details */}

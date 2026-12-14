@@ -425,9 +425,8 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
                           textShadow: '0 2px 10px rgba(0, 0, 0, 0.8)',
                         }}
                       >
-                        {summary.displayPrice}
+                        {formatPricePerSqft(prop.price_per_sqft) || summary.displayPrice}
                       </span>
-                    {formatPricePerSqft(prop.price_per_sqft) && <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#FFFFFF', textShadow: '0 2px 8px #000' }}>{formatPricePerSqft(prop.price_per_sqft)}</div>}
                     </div>
 
                     {/* Title */}

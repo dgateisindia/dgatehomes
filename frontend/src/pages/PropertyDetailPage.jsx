@@ -388,11 +388,10 @@ export default function PropertyDetailPage({
                       letterSpacing: '-0.02em',
                     }}
                   >
-                    {unitConfigurations.length > 1
+                    {formatPricePerSqft(property.price_per_sqft) || (unitConfigurations.length > 1
                       ? `Starting from ${formatPrice(property.price, ENABLE_RENT_LISTINGS ? property.listing_type : 'sale')}`
-                      : formatPrice(property.price, ENABLE_RENT_LISTINGS ? property.listing_type : 'sale')}
+                      : formatPrice(property.price, ENABLE_RENT_LISTINGS ? property.listing_type : 'sale'))}
                   </span>
-                    {formatPricePerSqft(property.price_per_sqft) && <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'inherit' }}>{formatPricePerSqft(property.price_per_sqft)}</div>}
                 </div>
               </div>
 
