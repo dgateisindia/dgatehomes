@@ -305,7 +305,7 @@ export default function InvestmentJvSection({ onOpenEnquiry }) {
                   margin: '0 0 1rem 0',
                 }}
               >
-                Unlocking Maximum Value from Prime Real Estate
+                Unlocking the True Potential of Real Estate Investment.
               </h2>
 
               <p

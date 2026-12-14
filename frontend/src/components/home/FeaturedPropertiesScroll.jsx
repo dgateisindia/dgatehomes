@@ -143,7 +143,7 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
                 margin: 0,
               }}
             >
-              Curated Portfolio of Distinction
+              Find Your Space, Secure Your Future
             </h2>
 
             <p
@@ -155,7 +155,7 @@ export default function FeaturedPropertiesScroll({ onSelectProperty, onOpenEnqui
                 lineHeight: 1.55,
               }}
             >
-              Handpicked luxury villas, sky penthouses, and gated master communities with 100% pre-verified legal titles.
+              Explore handpicked apartments, luxury villas, residential plots, independent homes, and commercial properties across prime locations.
             </p>
           </div>
 

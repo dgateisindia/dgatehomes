@@ -162,8 +162,8 @@ export default function FinalCtaCinematic({ onOpenEnquiry }) {
               margin: '0 0 1.25rem 0',
             }}
           >
-            Your Next Prime Address <br />
-            <span style={{ color: 'var(--color-brand-yellow)' }}>Begins Here.</span>
+            Your Vision of Luxury, <br />
+            <span style={{ color: 'var(--color-brand-yellow)' }}>Our Commitment to Excellence.</span>
           </h2>
 
           {/* Minimal Elegant Copy */}

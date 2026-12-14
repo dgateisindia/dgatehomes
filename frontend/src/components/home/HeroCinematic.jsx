@@ -242,7 +242,7 @@ export default function HeroCinematic({ onSearch }) {
                 overflow: 'hidden',
               }}
             >
-              Where Architectural Vision
+              Where Dreams Find Their
             </span>
             <span
               ref={headlineLine2Ref}
@@ -252,7 +252,7 @@ export default function HeroCinematic({ onSearch }) {
                 fontWeight: '800',
               }}
             >
-              Meets Prime Living.
+              Perfect Address
             </span>
           </h1>
 
@@ -269,8 +269,7 @@ export default function HeroCinematic({ onSearch }) {
               textShadow: '0 2px 12px rgba(0, 0, 0, 0.5)',
             }}
           >
-            Discover verified private estates, sky penthouses, and gated master-planned
-            communities with direct developer pricing and 100% audited title verification.
+            From the first search to your dream property, we're here to guide you.
           </p>
 
           {/* Compact 99acres-Density Search Bar (Sale Only) */}

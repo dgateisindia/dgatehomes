@@ -39,6 +39,6 @@ test('R08: About Us reuses the existing office map and homepage retains it', () 
 test('R08: requested generic headings no longer restrict business to Bangalore', () => {
   assert.match(source('components/home/HeroCinematic.jsx'), /<span>Curated Luxury Real Estate<\/span>/);
   assert.match(source('components/home/FeaturedLocationsCinematic.jsx'), /Curated Addresses/);
-  assert.match(source('components/home/InvestmentJvSection.jsx'), /Unlocking Maximum Value from Prime Real Estate/);
-  assert.match(source('pages/PropertiesPage.jsx'), /Verified Luxury Properties Across/);
+  assert.match(source('components/home/InvestmentJvSection.jsx'), /Unlocking the True Potential of Real Estate Investment/);
+  assert.match(source('pages/PropertiesPage.jsx'), /Find a Property That Matches/);
 });

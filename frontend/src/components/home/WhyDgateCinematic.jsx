@@ -260,7 +260,7 @@ export default function WhyDgateCinematic() {
           >
             <div style={{ overflow: 'hidden' }}>
               <div ref={headlineLine1Ref} style={{ willChange: 'transform, opacity' }}>
-                The Standard of Absolute Discretion
+                Where Exceptional Properties
               </div>
             </div>
             <div style={{ overflow: 'hidden' }}>
@@ -271,7 +271,7 @@ export default function WhyDgateCinematic() {
                   willChange: 'transform, opacity',
                 }}
               >
-                & Architectural Excellence
+                Meet Exceptional Guidance.
               </div>
             </div>
           </h2>
